@@ -34,6 +34,13 @@ const dialogBaseFocusID = "__gui_dialog__"
 
 // DialogCfg configures a modal dialog.
 type DialogCfg struct {
+	// A11YCfg names the dialog for a screen reader; without a label its
+	// Title does.
+	A11YCfg
+	// A11YName is asked for the name on every frame, for a dialog whose name
+	// can change while it shows; "" leaves it to A11YCfg.
+	A11YName func() string
+
 	// TitleTextStyle styles the dialog title. Zero takes the theme
 	// default.
 	// exportaudit:keep — caller-facing config (issue #372)
@@ -236,6 +243,10 @@ func dialogViewGenerator(cfg DialogCfg) View {
 		}
 	}
 
+	label := a11yLabel(cfg.A11YLabel, cfg.Title)
+	if cfg.A11YName != nil {
+		label = a11yLabel(cfg.A11YName(), label)
+	}
 	return Column(ContainerCfg{
 		ID:          reservedDialogID,
 		Color:       cfg.Color,
@@ -259,6 +270,7 @@ func dialogViewGenerator(cfg DialogCfg) View {
 		OnKeyDown:   dialogKeyDown(cfg),
 		A11YRole:    AccessRoleDialog,
 		A11YState:   AccessStateModal,
+		A11YCfg:     A11YCfg{A11YLabel: label, A11YDescription: cfg.A11YDescription},
 		Content:     content,
 	})
 }
