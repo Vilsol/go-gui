@@ -3,8 +3,6 @@
 package atspi
 
 import (
-	"maps"
-
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/godbus/dbus/v5"
 )
@@ -77,9 +75,25 @@ func (b *Bridge) export(conn *dbus.Conn) {
 		ifaceAction:      b.action(),
 		ifaceApplication: {"GetLocale": func(uint32) (string, *dbus.Error) { return "", nil }},
 		ifaceProperties:  b.properties(),
+		ifaceText:        b.text(), ifaceEditableText: b.editableText(),
 	} {
 		_ = conn.ExportSubtreeMethodTable(methods, treePath, iface)
 	}
+	// Clients ask for all objects at once when they meet an application, and
+	// get none: they ask for each when they need it.
+	_ = conn.ExportMethodTable(map[string]any{
+		"GetItems": func() ([]cacheItem, *dbus.Error) { return []cacheItem{}, nil },
+	}, "/org/a11y/atspi/cache", "org.a11y.atspi.Cache")
+}
+
+type cacheItem struct {
+	Object, Application, Parent ref
+	At, Kids                    int32
+	Interfaces                  []string
+	Name                        string
+	Role                        uint32
+	Description                 string
+	State                       []uint32
 }
 
 func (b *Bridge) accessible() map[string]any {
@@ -126,8 +140,12 @@ func (b *Bridge) accessible() map[string]any {
 	}
 }
 
-func (b *Bridge) attributes(*thing) attributes {
-	return attributes{"toolkit": "go-gui"}
+func (b *Bridge) attributes(t *thing) attributes {
+	all := attributes{"toolkit": "go-gui"}
+	if b.nodeOf(t).State.Has(gui.AccessStateLive) {
+		all["live"], all["container-live"] = "polite", "polite"
+	}
+	return all
 }
 
 func (b *Bridge) interfaces(t *thing) []string {
@@ -141,6 +159,12 @@ func (b *Bridge) interfaces(t *thing) []string {
 	}
 	if n.ValueMin != n.ValueMax {
 		all = append(all, ifaceValue)
+	}
+	if n.Text != nil {
+		all = append(all, ifaceText)
+	}
+	if isEditable(&n) {
+		all = append(all, ifaceEditableText)
 	}
 	return all
 }
@@ -222,7 +246,7 @@ var actionNames = map[int]string{
 func actionsOf(role gui.AccessRole) []int {
 	switch role {
 	case gui.AccessRoleNone, gui.AccessRoleDialog, gui.AccessRoleGroup, gui.AccessRoleHeading, gui.AccessRoleImage,
-		gui.AccessRoleProgressBar, gui.AccessRoleStaticText, gui.AccessRoleTextArea, gui.AccessRoleToolbar:
+		gui.AccessRoleProgressBar, gui.AccessRoleStaticText, gui.AccessRoleTerminal, gui.AccessRoleTextArea, gui.AccessRoleToolbar:
 		return nil
 	case gui.AccessRoleSlider:
 		return []int{gui.A11yActionPress, gui.A11yActionIncrement, gui.A11yActionDecrement, gui.A11yActionConfirm, gui.A11yActionCancel}
@@ -300,7 +324,16 @@ func (b *Bridge) property(t *thing, iface string) map[string]any {
 
 func (b *Bridge) properties() map[string]any {
 	all := func(m dbus.Message, iface string) (map[string]any, *dbus.Error) {
-		return ask(b, m, func(t *thing) map[string]any { return maps.Clone(b.property(t, iface)) })
+		if iface == ifaceText {
+			return b.textProperties(m)
+		}
+		return ask(b, m, func(t *thing) map[string]any {
+			if s := b.told.things[t.id]; s.forgotten && iface == ifaceAccessible {
+				s.description, s.forgotten = b.nodeOf(t).Description, false
+				b.told.things[t.id] = s
+			}
+			return b.property(t, iface)
+		})
 	}
 	return map[string]any{
 		"Get": func(m dbus.Message, iface, name string) (dbus.Variant, *dbus.Error) {

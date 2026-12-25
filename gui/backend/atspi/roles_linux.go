@@ -32,6 +32,7 @@ const (
 	roleScrollPane   uint32 = 49
 	roleSeparator    uint32 = 50
 	roleSlider       uint32 = 51
+	roleTerminal     uint32 = 60
 	roleText         uint32 = 61
 	roleToggleButton uint32 = 62
 	roleToolBar      uint32 = 63
@@ -83,6 +84,7 @@ var atspiRole = [...]uint32{
 	gui.AccessRoleTree:         roleTree,
 	gui.AccessRoleTreeItem:     roleTreeItem,
 	gui.AccessRoleToggleButton: roleToggleButton,
+	gui.AccessRoleTerminal:     roleTerminal,
 }
 
 // roleNames are the names that go with the numbers.
@@ -112,6 +114,7 @@ var roleNames = map[uint32]string{
 	roleScrollPane:   "scroll pane",
 	roleSeparator:    "separator",
 	roleSlider:       "slider",
+	roleTerminal:     "terminal",
 	roleText:         "text",
 	roleToggleButton: "toggle button",
 	roleToolBar:      "tool bar",

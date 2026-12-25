@@ -462,6 +462,19 @@ type ContainerCfg struct {
 	// exportaudit:keep — caller-facing config for container-built range controls (#664)
 	A11YValue AccessValue
 
+	// A11YText is the text of a container that is a text to its user, such
+	// as an editor that draws one on a canvas. Screen readers can read it
+	// then, and move the caret.
+	// exportaudit:keep — caller-facing config for container-built texts
+	A11YText A11yText
+
+	// A11YActive is the effective ID of the item that the keys act on while
+	// this widget has the focus: the row of a list that keeps the focus
+	// itself, or the match that the arrow keys choose below a text field. A
+	// screen reader reads it when it changes.
+	// exportaudit:keep — caller-facing config
+	A11YActive string
+
 	// Internal — set by factory functions.
 	axis                 Axis
 	shapeType            shapeType // zero = shapeRectangle

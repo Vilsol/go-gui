@@ -703,7 +703,7 @@ func (b *Backend) initSoftWin32(w *gui.Window, commit func()) error {
 	if commit != nil {
 		commit()
 	}
-	w.SetNativePlatform(&nativePlatform{b: b})
+	w.SetNativePlatform(&nativePlatform{b: b, w: w})
 	gui.SetWindowRendersShaders(w, false)
 	return nil
 }

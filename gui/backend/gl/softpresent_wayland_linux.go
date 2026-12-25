@@ -362,7 +362,7 @@ func (b *Backend) initSoftWayland(w *gui.Window) error {
 		alloc: func(sw, sh int32) (*wlSoftSlot, error) { return d.newShmSlot(sw, sh, format) },
 		free:  freeShmSlot,
 	}}
-	w.SetNativePlatform(&nativePlatform{b: b})
+	w.SetNativePlatform(&nativePlatform{b: b, w: w})
 	gui.SetWindowRendersShaders(w, false)
 	return nil
 }

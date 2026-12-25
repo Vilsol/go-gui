@@ -457,6 +457,9 @@ const (
 	// ROLE_TOGGLE_BUTTON on Linux. Appended, so the values before it do
 	// not move.
 	AccessRoleToggleButton
+	// AccessRoleTerminal is a text area whose text a program writes: a
+	// screen reader reads out what comes.
+	AccessRoleTerminal
 )
 
 // AccessState is a bitmask of dynamic accessibility states.
@@ -684,6 +687,8 @@ type accessInfo struct {
 	ValueNum    float32
 	ValueMin    float32
 	ValueMax    float32
+	Text        A11yText
+	Active      string
 }
 
 // hasEvents returns true if eventHandlers is allocated.

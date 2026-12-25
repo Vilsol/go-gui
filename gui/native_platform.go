@@ -247,6 +247,8 @@ type NativePrintParams struct {
 // SetNativePlatform sets the native platform backend.
 func (w *Window) SetNativePlatform(np NativePlatform) {
 	w.nativePlatform = np
+	// The next frame gives this one the tree, also if another had it.
+	w.a11y.initialized = false
 	// Replay the appearance subscription: FollowSystemAppearance and
 	// OnSystemAppearance are reachable before a backend attaches (in
 	// OnInit, or before backend.Run), where refreshAppearanceSubscription

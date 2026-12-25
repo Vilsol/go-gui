@@ -122,6 +122,11 @@ type InputCfg struct {
 	// Accessibility
 	A11YCfg
 
+	// A11YActive is ContainerCfg.A11YActive, for a field with a list below
+	// it that its arrow keys choose from.
+	// exportaudit:keep — caller-facing config
+	A11YActive string
+
 	// MaskTokens defines custom mask token types for the Mask
 	// field. See MaskTokenDef for the format.
 	// exportaudit:keep — caller-facing mask API
@@ -427,6 +432,7 @@ func Input(cfg InputCfg) View {
 			A11YLabel:       a11yProseLabel(cfg.A11YLabel, cfg.Placeholder),
 			A11YDescription: cfg.A11YDescription,
 		},
+		A11YActive:  cfg.A11YActive,
 		Width:       cfg.Width,
 		Height:      cfg.Height,
 		MinWidth:    cfg.MinWidth,

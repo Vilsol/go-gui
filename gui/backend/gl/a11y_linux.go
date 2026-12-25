@@ -27,6 +27,8 @@ func (n *nativePlatform) A11ySync(nodes []gui.A11yNode, count, focusedIdx int) {
 	}
 }
 
+func (n *nativePlatform) A11yListening() bool { return n.a11y != nil && n.a11y.Listening() }
+
 func (n *nativePlatform) A11yDestroy() {
 	if n.a11y != nil {
 		n.a11y.Destroy()

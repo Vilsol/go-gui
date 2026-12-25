@@ -71,7 +71,12 @@ type Bridge struct {
 
 type toldState struct {
 	things map[int32]said
+	texts  map[int32]saidText
 	focus  int32
+	// chosen is what the keys chose while they went to focus, and its name:
+	// a row of a list that is filtered may stay the first and be another one.
+	chosen int32
+	called string
 	title  string
 	active bool
 }
@@ -80,6 +85,8 @@ type toldState struct {
 type said struct {
 	name, description string
 	state             uint64
+	// forgotten: the client knows no description any more.
+	forgotten bool
 }
 
 // signal is an event on its way out.
@@ -101,8 +108,11 @@ type ref struct {
 // application, in the background: a bus that is slow to start must not hold
 // the first frame. If any step fails, the bridge is a no-op.
 func (b *Bridge) Init(win *gui.Window, cb func(action, index int)) {
+	if win == nil {
+		return
+	}
 	b.win, b.actionCallback = win, cb
-	b.focused, b.told.focus = -1, noThing
+	b.focused, b.told.focus, b.told.chosen = -1, noThing, noThing
 	b.out = make(chan signal, outMax)
 	ctx, cancel := context.WithCancel(context.Background())
 	b.stop = cancel
@@ -137,6 +147,7 @@ func (b *Bridge) connect(ctx context.Context) {
 	b.busName = conn.Names()[0]
 	b.mu.Unlock()
 	b.export(conn)
+	defer b.listening.Store(false)
 
 	call := func(path dbus.ObjectPath, method string, args ...any) *dbus.Call {
 		ctx, cancel := context.WithTimeout(ctx, connectWait)
@@ -177,7 +188,6 @@ func (b *Bridge) connect(ctx context.Context) {
 			_ = conn.Close()
 			return
 		case <-conn.Context().Done():
-			b.listening.Store(false)
 			return
 		case <-changes:
 			for len(changes) > 0 {
@@ -195,6 +205,9 @@ func (b *Bridge) connect(ctx context.Context) {
 // Sync updates the bridge's node snapshot and tells clients what
 // changed. Called from the GUI thread.
 func (b *Bridge) Sync(nodes []gui.A11yNode, count, focusedIdx int) {
+	if b.win == nil {
+		return
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.nodes = append(b.nodes[:0], nodes[:count]...)
@@ -204,6 +217,9 @@ func (b *Bridge) Sync(nodes []gui.A11yNode, count, focusedIdx int) {
 		b.tell()
 	}
 }
+
+// Listening reports whether any client wants to hear of changes.
+func (b *Bridge) Listening() bool { return b.listening.Load() }
 
 // Destroy closes the AT-SPI2 bus connection.
 func (b *Bridge) Destroy() {
@@ -264,17 +280,27 @@ func (b *Bridge) tell() {
 			continue
 		}
 		now := b.said(&b.tree.things[i])
-		if now == s {
+		if now.name == s.name && now.description == s.description && now.state == s.state {
 			continue
 		}
-		was.things[id] = now
 		path := pathOf(id)
 		if now.name != s.name {
 			b.emit(signal{path: path, name: eventObject + "PropertyChange", detail: "accessible-name", any: now.name})
 		}
-		if now.description != s.description {
+		switch {
+		case now.description == s.description || s.forgotten:
+		case b.nodes[b.tree.things[i].node].Text != nil:
+			// What describes a text may go with it and change all the time,
+			// as the number of its lines. Without the new value a client
+			// forgets the one it knows and says nothing, so that is told once
+			// until it asks again.
+			b.emit(signal{path: path, name: eventObject + "PropertyChange", detail: "accessible-description", any: int32(0)})
+			now.forgotten = true
+		default:
 			b.emit(signal{path: path, name: eventObject + "PropertyChange", detail: "accessible-description", any: now.description})
 		}
+		now.forgotten = now.forgotten || s.forgotten
+		was.things[id] = now
 		for bit, name := range stateNames {
 			if on := now.state>>bit&1 == 1; on != (s.state>>bit&1 == 1) {
 				b.emit(signal{path: path, name: eventObject + "StateChanged", detail: name, val1: flag(on), any: int32(0)})
@@ -284,6 +310,16 @@ func (b *Bridge) tell() {
 	if focus != noThing {
 		b.emit(signal{path: pathOf(focus), name: eventObject + "StateChanged", detail: "focused", val1: 1, any: int32(0)})
 	}
+	b.tellTexts()
+	chosen, called := noThing, ""
+	if b.active && b.tree.active >= 0 {
+		t := &b.tree.things[b.tree.active]
+		chosen, called = t.id, b.name(t)
+	}
+	if (chosen != was.chosen || called != was.called) && chosen != noThing {
+		b.emit(signal{path: pathOf(was.focus), name: eventObject + "ActiveDescendantChanged", val1: b.tree.things[b.tree.active].at, any: b.ref(b.tree.active)})
+	}
+	was.chosen, was.called = chosen, called
 }
 
 func flag(on bool) int32 {

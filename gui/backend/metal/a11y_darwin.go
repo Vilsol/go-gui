@@ -121,11 +121,12 @@ var a11yRoleNames = [...]string{
 	// (accessibilitySubrole below), as AppKit's own NSButton of
 	// type toggle reports it (#1483).
 	gui.AccessRoleToggleButton: "NSAccessibilityCheckBoxRole",
+	gui.AccessRoleTerminal:     "NSAccessibilityTextAreaRole",
 }
 
 // The build fails when gui adds a role that the table above does not
 // give: the array index is then out of range.
-var _ = [1]struct{}{}[len(a11yRoleNames)-int(gui.AccessRoleToggleButton)-1]
+var _ = [1]struct{}{}[len(a11yRoleNames)-int(gui.AccessRoleTerminal)-1]
 
 // a11ySyms holds the AppKit symbols. They are read on first use, not
 // at init, so an app that never starts the accessibility tree never

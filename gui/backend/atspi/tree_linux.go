@@ -51,6 +51,7 @@ type tree struct {
 	things []thing
 	byID   map[int32]int
 	focus  int // the thing that the keyboard is on, or -1
+	active int // what the keys choose while they go to focus, or -1
 
 	ids, lastIDs map[identity]int32
 	counts       map[identity]int32
@@ -75,11 +76,15 @@ func (b *Bridge) build() {
 	clear(t.ids)
 	clear(t.counts)
 	clear(t.byID)
-	t.things, t.of, t.focus = t.things[:0], t.of[:0], -1
+	t.things, t.of, t.focus, t.active = t.things[:0], t.of[:0], -1, -1
 	t.add(appID, -1, -1)
 	t.add(windowID, -1, 0)
 	for i := range b.nodes {
 		n := &b.nodes[i]
+		if n.Echo {
+			t.of = append(t.of, -1)
+			continue
+		}
 		parent := 1
 		if n.ParentIdx >= 0 {
 			parent = t.of[n.ParentIdx]
@@ -98,7 +103,17 @@ func (b *Bridge) build() {
 		t.of = append(t.of, t.add(id, i, parent))
 	}
 	if b.focused >= 0 && b.focused < len(t.of) {
+		n := &b.nodes[b.focused]
 		t.focus = t.of[b.focused]
+		for i := 0; n.Active != "" && i < len(b.nodes); i++ {
+			switch inside := i >= n.ChildrenStart && i < n.ChildrenStart+n.ChildrenCount; {
+			case b.nodes[i].ID != n.Active:
+			case inside && n.Text == nil:
+				t.focus = t.of[i] // of a list the keyboard is on one item
+			default:
+				t.active = t.of[i]
+			}
+		}
 	}
 }
 
@@ -190,6 +205,9 @@ func (b *Bridge) role(t *thing) uint32 {
 	case windowID:
 		return roleFrame
 	}
+	if b.nodes[t.node].Password {
+		return rolePasswordText
+	}
 	if role := b.nodes[t.node].Role; int(role) < len(atspiRole) {
 		return atspiRole[role]
 	}
@@ -203,6 +221,17 @@ func (b *Bridge) state(t *thing) [2]uint32 {
 		bits := atspiState(n.State, focused)
 		if n.Focusable {
 			setBit(&bits, stateFocusable)
+		}
+		if n.Text != nil {
+			setBit(&bits, stateSelectable)
+			if n.Role == gui.AccessRoleTextField {
+				setBit(&bits, stateSingleLine)
+			} else {
+				setBit(&bits, stateMultiLine)
+			}
+			if isEditable(n) {
+				setBit(&bits, stateEditable)
+			}
 		}
 		return bits
 	}

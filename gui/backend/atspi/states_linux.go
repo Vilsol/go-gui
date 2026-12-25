@@ -13,17 +13,21 @@ const (
 	stateActive       = 1  // ATSPI_STATE_ACTIVE
 	stateBusy         = 3  // ATSPI_STATE_BUSY
 	stateChecked      = 4  // ATSPI_STATE_CHECKED
+	stateEditable     = 7  // ATSPI_STATE_EDITABLE
 	stateEnabled      = 8  // ATSPI_STATE_ENABLED
 	stateExpanded     = 10 // ATSPI_STATE_EXPANDED
 	stateFocusable    = 11 // ATSPI_STATE_FOCUSABLE
 	stateFocused      = 12 // ATSPI_STATE_FOCUSED
 	stateModal        = 16 // ATSPI_STATE_MODAL
+	stateMultiLine    = 17 // ATSPI_STATE_MULTI_LINE
 	stateSelected     = 23 // ATSPI_STATE_SELECTED
 	stateSensitive    = 24 // ATSPI_STATE_SENSITIVE
 	stateShowing      = 25 // ATSPI_STATE_SHOWING
+	stateSingleLine   = 26 // ATSPI_STATE_SINGLE_LINE
 	stateVisible      = 30 // ATSPI_STATE_VISIBLE
 	stateRequired     = 33 // ATSPI_STATE_REQUIRED
 	stateInvalidEntry = 36 // ATSPI_STATE_INVALID_ENTRY
+	stateSelectable   = 38 // ATSPI_STATE_SELECTABLE_TEXT
 	// READ_ONLY was added to the enum after IS_DEFAULT (39), VISITED (40),
 	// CHECKABLE (41) and HAS_POPUP (42). Older headers do not have it; a client
 	// built against one ignores the bit, which is the same as leaving it unset.
@@ -33,7 +37,7 @@ const (
 // stateNames are the states that a client is told of when they change. The
 // keyboard's place is not among them: tell has an order for that one.
 var stateNames = map[int]string{
-	stateBusy: "busy", stateChecked: "checked", stateEnabled: "enabled", stateExpanded: "expanded", stateSelected: "selected",
+	stateBusy: "busy", stateChecked: "checked", stateEnabled: "enabled", stateEditable: "editable", stateExpanded: "expanded", stateSelected: "selected",
 	stateSensitive: "sensitive", stateRequired: "required", stateInvalidEntry: "invalid-entry", stateReadOnly: "read-only",
 }
 
