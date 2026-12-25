@@ -81,7 +81,13 @@ func (b *Bridge) Init(cb func(action, index int)) {
 	b.export(-1, appPath)
 
 	// Register with AT-SPI2 registry.
-	plug := [2]any{b.busName, dbus.ObjectPath(appPath)}
+	// klados shell spike patch: the registry's Embed takes a (so)
+	// struct; a [2]any goes out as av, at-spi2-registryd refuses it and
+	// the bridge closes, so no screen reader ever sees the window.
+	plug := struct {
+		Name string
+		Path dbus.ObjectPath
+	}{b.busName, dbus.ObjectPath(appPath)}
 	regObj := conn.Object(registryBus, registryObj)
 	call := regObj.Call(socketIface+".Embed", 0, plug)
 	if call.Err != nil {
