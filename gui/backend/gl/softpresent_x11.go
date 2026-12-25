@@ -17,6 +17,7 @@ package gl
 
 import (
 	"fmt"
+	"image"
 	"log"
 	"time"
 
@@ -118,9 +119,11 @@ func newSoftPresent(conn *xgb.Conn, win xproto.Window, depth byte,
 // as the GL drawFrame does; the upload runs after the lock is released so
 // a slow server does not hold up the animation goroutine.
 func (sp *softPresent) present(w *gui.Window, physW, physH int32) bool {
-	w.Lock()
-	img, err := sp.r.Draw(w, int(physW), int(physH))
-	w.Unlock()
+	img, err := func() (*image.RGBA, error) {
+		w.Lock()
+		defer w.Unlock()
+		return sp.r.Draw(w, int(physW), int(physH))
+	}()
 	if err != nil {
 		// A size past the soft limits fails every frame until the window
 		// shrinks: say it once, not 60 times a second.
@@ -342,6 +345,7 @@ func (b *Backend) initSoftX11(w *gui.Window, depth byte, crtc randr.Crtc) error 
 // presentX11 is the X11 loops' frame call: GL draws and swaps, soft draws on
 // the CPU and puts the image.
 func (b *Backend) presentX11(w *gui.Window) {
+	defer w.ContainPanic(gui.DuringFrame, nil)
 	if sp := b.plat.soft; sp != nil {
 		// presented means a buffer reached the window, as after a
 		// successful swap; a frame Draw refused put nothing.

@@ -13,6 +13,7 @@ func (w *Window) EventFn(e *Event) {
 	if w.frozen.Load() {
 		return
 	}
+	defer w.containEvent(e, e.MouseX, e.MouseY)
 	e.FrameCount = w.frameCount
 
 	if !w.eventAllowed(e) {

@@ -41,13 +41,14 @@ func unknownObject() *dbus.Error {
 }
 
 // ask runs fn for the object that m is addressed to.
-func ask[T any](b *Bridge, m dbus.Message, fn func(t *thing) T) (T, *dbus.Error) {
+func ask[T any](b *Bridge, m dbus.Message, fn func(t *thing) T) (v T, err *dbus.Error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	err = unknownObject() // also of one that panics
+	defer b.win.ContainPanic(gui.DuringA11y, nil)
 	t := b.find(m)
 	if t == nil {
-		var none T
-		return none, unknownObject()
+		return v, err
 	}
 	return fn(t), nil
 }

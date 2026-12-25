@@ -106,21 +106,7 @@ func (w *Window) flushCommands() bool {
 	w.commandsMu.Unlock()
 
 	for i := range toRun {
-		cmd := toRun[i]
-		switch cmd.kind {
-		case queuedCommandWindowFn:
-			if cmd.windowFn != nil {
-				cmd.windowFn(w)
-			}
-		case queuedCommandValueFn:
-			if cmd.valueFn != nil {
-				cmd.valueFn(cmd.value, w)
-			}
-		case queuedCommandAnimateFn:
-			if cmd.animateFn != nil {
-				cmd.animateFn(cmd.animate, w)
-			}
-		}
+		w.runCommand(&toRun[i])
 	}
 
 	// Iteration done — toRun's backing is safe to hand out for
@@ -257,7 +243,8 @@ func (w *Window) FrameFn() bool {
 	// the frame loop must not amplify into a spin; the next FrameFn
 	// picks it up anyway.
 	ran := false
-	for pass := 0; pass < 2 &&
+	w.frameFailed = false
+	for pass := 0; pass < 2 && !w.frameFailed &&
 		(ran || w.refreshPending()); pass++ {
 		if w.layoutPending() || ran {
 			if ran {
@@ -274,6 +261,9 @@ func (w *Window) FrameFn() bool {
 	// must still present. A pass that ran subsumes the patch.
 	rebuilt = rebuilt || w.renderersDirty
 	w.renderersDirty = false
+	if w.frameFailed {
+		return false // the picture before stays until the next frame
+	}
 	w.initA11y()
 	w.syncA11y()
 	w.presentedLast = rebuilt
@@ -333,6 +323,7 @@ func (w *Window) Update() bool {
 }
 
 func (w *Window) updateLocked() {
+	defer w.ContainPanic(DuringFrame, nil) // after w.mu is free again
 	// Repeated from FrameFn because tests drive Update directly.
 	// Idempotent: a no-op when this window's theme is already installed.
 	w.installTheme()
@@ -478,6 +469,7 @@ func (w *Window) updateRenderOnly() bool {
 }
 
 func (w *Window) renderOnlyLocked() {
+	defer w.ContainPanic(DuringFrame, nil)
 	w.mu.Lock()
 	w.inFramePass.Store(true)
 	defer w.inFramePass.Store(false)

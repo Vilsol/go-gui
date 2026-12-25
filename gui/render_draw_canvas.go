@@ -11,6 +11,9 @@ import (
 // back to an empty canvas. Warns once per window.
 func callOnDrawSafe(dc *DrawContext, shape *Shape, w *Window) (ok bool) {
 	defer func() {
+		if w.Config.OnPanic != nil {
+			return // it is told of the frame
+		}
 		if r := recover(); r != nil {
 			ok = false
 			if !w.drawPanicWarned {
@@ -36,6 +39,9 @@ func drawCanvasVersion(shape *Shape, w *Window) (v uint64) {
 		return v
 	}
 	defer func() {
+		if w.Config.OnPanic != nil {
+			return
+		}
 		if r := recover(); r != nil {
 			v = shape.Version
 			if !w.versionFnPanicWarned {

@@ -29,6 +29,9 @@ type windowRender struct {
 	// OnDraw panic warning, emitted once. A panicking canvas would
 	// otherwise log on every frame.
 	drawPanicWarned bool
+
+	// frameFailed: the last pass panicked (window_contain.go).
+	frameFailed bool
 	// VersionFn panic warning, emitted once. Its own flag, so a
 	// panicking VersionFn cannot silence a later OnDraw panic.
 	versionFnPanicWarned bool

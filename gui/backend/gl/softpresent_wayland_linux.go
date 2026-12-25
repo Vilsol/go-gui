@@ -219,9 +219,11 @@ func (sp *wlSoftPresent) present(ww *wlWindow, w *gui.Window, physW, physH int32
 	}
 	// Draw reads the window's render commands, so it runs under the window
 	// lock, as the GL drawFrame does.
-	w.Lock()
-	img, err := sp.r.Draw(w, int(physW), int(physH))
-	w.Unlock()
+	img, err := func() (*image.RGBA, error) {
+		w.Lock()
+		defer w.Unlock()
+		return sp.r.Draw(w, int(physW), int(physH))
+	}()
 	if err != nil {
 		sp.logOnce(err)
 		return false
@@ -370,6 +372,7 @@ func (b *Backend) initSoftWayland(w *gui.Window) error {
 // presentWayland is the Wayland loop's frame call. It reports whether a
 // buffer was committed; GL always commits (its swap does).
 func (b *Backend) presentWayland(w *gui.Window, now time.Time) bool {
+	defer w.ContainPanic(gui.DuringFrame, nil)
 	ww := b.plat.wl
 	if sp := ww.soft; sp != nil {
 		return sp.present(ww, w, b.physW, b.physH, now)

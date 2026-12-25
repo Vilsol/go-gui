@@ -61,7 +61,7 @@ func (w *Window) flushDeferredCallbacks() bool {
 		pending := w.deferredCallbacks
 		w.deferredCallbacks = nil
 		for _, fn := range pending {
-			fn(w)
+			w.runDeferred(fn)
 			ran = true
 		}
 		// Reuse the batch's backing array when nothing re-queued, so a

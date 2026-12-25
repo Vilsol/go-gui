@@ -69,6 +69,9 @@ func (xf *shapeTransform) current(shape *Shape, w *Window) (t Transform) {
 		return xf.static
 	}
 	defer func() {
+		if w.Config.OnPanic != nil {
+			return
+		}
 		if r := recover(); r != nil {
 			t = xf.static
 			if !w.transformFnPanicWarned {

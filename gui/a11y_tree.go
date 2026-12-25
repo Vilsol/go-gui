@@ -132,6 +132,7 @@ func (w *Window) initA11y() {
 // focus change since the last push — the walk and the cgo call
 // are skipped entirely (issue #407).
 func (w *Window) syncA11y() {
+	defer w.ContainPanic(DuringA11y, nil)
 	if w.nativePlatform == nil || !w.a11y.initialized {
 		return
 	}

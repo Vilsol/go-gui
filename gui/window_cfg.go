@@ -30,6 +30,14 @@ type WindowCfg struct {
 	// Re-clicking the close control is required to retry after a veto
 	// since the original close event is already drained.
 	OnCloseRequest func(*Window)
+
+	// OnPanic keeps a panic of what the window runs from ending the process:
+	// an event, a queued command, a frame, the accessibility tree. It is called
+	// from the function that recovered it, so debug.Stack has where it was, in
+	// the middle of whatever that was: it takes a note, and queues what it does.
+	// Without it such a panic goes on. What the backend itself runs, such as
+	// OnInit and OnCloseRequest, is not contained.
+	OnPanic func(*Window, Panicked)
 	// AppInfo is the app manifest, usually appinfo.toml embedded with
 	// //go:embed and read with appinfo.MustParse. It is the source of
 	// the app's identity at run time, and buildapp reads the same
