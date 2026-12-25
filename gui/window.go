@@ -11,6 +11,11 @@ import (
 	"github.com/go-gui-org/go-gui/gui/appinfo"
 )
 
+// OnPresented (klados spike patch), when set, runs on the window's thread
+// after the backend has drawn and presented a frame of w, with the time
+// the draw and present took. Frames counted here are presented frames.
+var OnPresented func(w *Window, submit time.Duration)
+
 // TextMeasurer measures text dimensions. Set by the backend
 // after initialization; nil in tests (placeholder fallback).
 type TextMeasurer interface {

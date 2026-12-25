@@ -206,7 +206,11 @@ func (l *wlLoop) run() error {
 				// A soft window that committed nothing (every buffer
 				// still held) stays dirty and draws after the next
 				// event, which the buffer's release is.
+				t0 := time.Now()
 				if b.presentWayland(w, now) {
+					if gui.OnPresented != nil {
+						gui.OnPresented(w, time.Since(t0))
+					}
 					ww.dirty = false
 					rendered = true
 				} else {

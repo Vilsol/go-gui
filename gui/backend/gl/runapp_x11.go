@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"runtime"
+	"time"
 
 	"github.com/jezek/xgb"
 
@@ -68,7 +69,11 @@ func (b *Backend) Run(w *gui.Window) {
 		}
 		rendered = w.FrameFn()
 		if rendered {
+			t0 := time.Now()
 			b.presentX11(w)
+			if gui.OnPresented != nil {
+				gui.OnPresented(w, time.Since(t0))
+			}
 		}
 		b.plat.setCursor(w.MouseCursorState())
 		if !rendered {
@@ -274,7 +279,11 @@ func runAppE(app *gui.App, initialWindows ...*gui.Window) error {
 				continue
 			}
 			if w.FrameFn() {
+				t0 := time.Now()
 				b.presentX11(w)
+				if gui.OnPresented != nil {
+					gui.OnPresented(w, time.Since(t0))
+				}
 				rendered = true
 			}
 			b.plat.setCursor(w.MouseCursorState())
