@@ -10,6 +10,7 @@ import "github.com/go-gui-org/go-gui/gui"
 // these positions, so a value must never be renumbered or guessed.
 // states_linux_test.go pins them against the header's numbers.
 const (
+	stateActive       = 1  // ATSPI_STATE_ACTIVE
 	stateBusy         = 3  // ATSPI_STATE_BUSY
 	stateChecked      = 4  // ATSPI_STATE_CHECKED
 	stateEnabled      = 8  // ATSPI_STATE_ENABLED
@@ -28,6 +29,13 @@ const (
 	// built against one ignores the bit, which is the same as leaving it unset.
 	stateReadOnly = 43 // ATSPI_STATE_READ_ONLY
 )
+
+// stateNames are the states that a client is told of when they change. The
+// keyboard's place is not among them: tell has an order for that one.
+var stateNames = map[int]string{
+	stateBusy: "busy", stateChecked: "checked", stateEnabled: "enabled", stateExpanded: "expanded", stateSelected: "selected",
+	stateSensitive: "sensitive", stateRequired: "required", stateInvalidEntry: "invalid-entry", stateReadOnly: "read-only",
+}
 
 // atspiState converts AccessState + focused flag into AT-SPI2
 // [2]uint32 bitfield.

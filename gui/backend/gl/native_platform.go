@@ -14,6 +14,8 @@ import (
 // b is the owning backend: IME calls have to reach per-window platform
 // state. Everything else here is process-wide and ignores it.
 //
+// w is the window that the bridge asks for its title and its main thread.
+//
 // a11y is the window's own AT-SPI2 bridge (Linux only; nil elsewhere).
 // Owned per window — never shared — so a second window's actions and
 // tree cannot reach the first window's callbacks.
@@ -24,6 +26,7 @@ import (
 type nativePlatform struct {
 	keyring.Platform
 	b    *Backend
+	w    *gui.Window
 	a11y *atspi.Bridge
 }
 

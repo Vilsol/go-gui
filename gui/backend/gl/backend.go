@@ -232,7 +232,7 @@ func (b *Backend) attachGLWindow(w *gui.Window) {
 	b.measurer = &textMeasurer{textSys: b.textSys}
 	w.SetTextMeasurer(b.measurer)
 	w.SetSvgParser(svg.New())
-	w.SetNativePlatform(&nativePlatform{b: b})
+	w.SetNativePlatform(&nativePlatform{b: b, w: w})
 	gui.SetWindowRendersShaders(w, true)
 	gui.SetWindowImportsDMABuf(w, b.dmabuf != nil)
 }

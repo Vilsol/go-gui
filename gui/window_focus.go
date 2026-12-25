@@ -181,3 +181,8 @@ func (w *Window) IsFocus(effectiveID string) bool {
 func (w *Window) hasFocus() bool {
 	return w.focused
 }
+
+// HasFocus reports whether the window is the one that keys go to. Main
+// thread only.
+// exportaudit:keep — for accessibility bridges, which live outside gui
+func (w *Window) HasFocus() bool { return w.focused }

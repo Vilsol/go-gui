@@ -1,15 +1,23 @@
 //go:build linux
 
 // Package atspi provides AT-SPI2 accessibility bridge for Linux.
+//
+// The interfaces, their signatures and the numbers of roles and states are
+// those of at-spi2-core (its xml directory and atspi-constants.h). libatspi,
+// which every client is built on, refuses an answer or an event of any other
+// signature.
 package atspi
 
 import (
-	"fmt"
+	"context"
+	"os"
+	"path/filepath"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/go-gui-org/go-gui/gui"
 	"github.com/godbus/dbus/v5"
-	"github.com/godbus/dbus/v5/introspect"
 )
 
 const (
@@ -17,522 +25,278 @@ const (
 	busPath     = "/org/a11y/bus"
 	busIface    = "org.a11y.Bus"
 	registryBus = "org.a11y.atspi.Registry"
-	registryObj = "/org/a11y/atspi/accessible/root"
+	registryObj = "/org/a11y/atspi/registry"
 	socketIface = "org.a11y.atspi.Socket"
 
-	ifaceAccessible = "org.a11y.atspi.Accessible"
-	ifaceComponent  = "org.a11y.atspi.Component"
-	ifaceAction     = "org.a11y.atspi.Action"
-	ifaceValue      = "org.a11y.atspi.Value"
+	eventObject = "org.a11y.atspi.Event.Object."
+	eventWindow = "org.a11y.atspi.Event.Window."
 
-	appPath = "/org/gui/a11y/app"
+	// connectWait bounds each step of getting to the bus, and replyWait how
+	// long a question waits for the main thread.
+	connectWait = 10 * time.Second
+	replyWait   = time.Second
+	// outMax is how many events wait to be sent. What comes when there are
+	// more is dropped: the main thread never waits for the bus.
+	outMax = 1024
 )
 
 // Bridge manages the AT-SPI2 D-Bus connection and object tree.
 type Bridge struct {
-	mu             sync.Mutex
-	conn           *dbus.Conn
-	busName        string
+	win            *gui.Window
 	actionCallback func(action, index int)
-	nodes          []gui.A11yNode
-	nodeCount      int
-	focusedIdx     int
-	prevFocusedIdx int
+	// listening is whether any client asked the registry for events. Without
+	// one there is nobody to tell of a change.
+	listening atomic.Bool
+	out       chan signal
+	stop      context.CancelFunc
+
+	mu      sync.Mutex
+	conn    *dbus.Conn // nil until the registry took the window in
+	busName string
+	desktop ref // the registry's, the application's parent
+	appID   int32
+
+	nodes   []gui.A11yNode
+	focused int
+	title   string
+	active  bool
+	tree    tree
+	// built is whether tree is that of nodes. Nothing is built until a
+	// client asks or listens.
+	built bool
+	// told is what clients know: they keep names and states until an event
+	// says that they changed.
+	told toldState
 }
 
-// nodeHandler handles D-Bus method calls for a single a11y
-// node (or the app root).
-type nodeHandler struct {
-	bridge *Bridge
-	index  int // -1 for app root
+type toldState struct {
+	things map[int32]said
+	focus  int32
+	title  string
+	active bool
 }
 
-// Init connects to the AT-SPI2 accessibility bus and registers
-// as an application. If any step fails, the bridge becomes a
-// no-op.
-func (b *Bridge) Init(cb func(action, index int)) {
-	b.actionCallback = cb
-	b.prevFocusedIdx = -1
-	b.focusedIdx = -1
+// said is what a client was told of a thing it asked about.
+type said struct {
+	name, description string
+	state             uint64
+}
 
-	sessionBus, err := dbus.SessionBus()
+// signal is an event on its way out.
+type signal struct {
+	path       dbus.ObjectPath
+	name       string
+	detail     string
+	val1, val2 int32
+	any        any
+}
+
+// ref is how an object is named on the bus.
+type ref struct {
+	Name string
+	Path dbus.ObjectPath
+}
+
+// Init connects to the AT-SPI2 accessibility bus and registers win as an
+// application, in the background: a bus that is slow to start must not hold
+// the first frame. If any step fails, the bridge is a no-op.
+func (b *Bridge) Init(win *gui.Window, cb func(action, index int)) {
+	b.win, b.actionCallback = win, cb
+	b.focused, b.told.focus = -1, noThing
+	b.out = make(chan signal, outMax)
+	ctx, cancel := context.WithCancel(context.Background())
+	b.stop = cancel
+	go b.connect(ctx)
+}
+
+// address is that of the accessibility bus.
+func address(ctx context.Context) (addr string, err error) {
+	if addr = os.Getenv("AT_SPI_BUS_ADDRESS"); addr != "" {
+		return addr, nil
+	}
+	session, err := dbus.SessionBus()
 	if err != nil {
-		return
+		return "", err
 	}
+	ctx, cancel := context.WithTimeout(ctx, connectWait)
+	defer cancel()
+	err = session.Object(busName, busPath).CallWithContext(ctx, busIface+".GetAddress", 0).Store(&addr)
+	return addr, err
+}
 
-	// Get AT-SPI2 bus address.
-	var addr string
-	obj := sessionBus.Object(busName, busPath)
-	if err := obj.Call(busIface+".GetAddress", 0).Store(&addr); err != nil {
+func (b *Bridge) connect(ctx context.Context) {
+	addr, err := address(ctx)
+	if err != nil || addr == "" {
 		return
 	}
-	if addr == "" {
-		return
-	}
-
-	conn, err := dbus.Connect(addr)
+	conn, err := dbus.Connect(addr, dbus.WithContext(ctx))
 	if err != nil {
-		return
-	}
-	b.conn = conn
-	b.busName = conn.Names()[0]
-
-	// Export app root handler.
-	b.export(-1, appPath)
-
-	// Register with AT-SPI2 registry.
-	// klados shell spike patch: the registry's Embed takes a (so)
-	// struct; a [2]any goes out as av, at-spi2-registryd refuses it and
-	// the bridge closes, so no screen reader ever sees the window.
-	plug := struct {
-		Name string
-		Path dbus.ObjectPath
-	}{b.busName, dbus.ObjectPath(appPath)}
-	regObj := conn.Object(registryBus, registryObj)
-	call := regObj.Call(socketIface+".Embed", 0, plug)
-	if call.Err != nil {
-		_ = b.conn.Close()
-		b.conn = nil
-		return
-	}
-}
-
-// export registers D-Bus object handlers for the given node
-// index (-1 = app root).
-func (b *Bridge) export(index int, path string) {
-	h := &nodeHandler{bridge: b, index: index}
-	_ = b.conn.Export(h, dbus.ObjectPath(path), ifaceAccessible)
-	_ = b.conn.Export(h, dbus.ObjectPath(path), ifaceComponent)
-	_ = b.conn.Export(h, dbus.ObjectPath(path), ifaceAction)
-	_ = b.conn.Export(h, dbus.ObjectPath(path), ifaceValue)
-
-	// Minimal introspection so D-Bus tools can discover
-	// interfaces.
-	intro := introspect.Node{
-		Name: path,
-		Interfaces: []introspect.Interface{
-			introspect.IntrospectData,
-			{Name: ifaceAccessible},
-			{Name: ifaceComponent},
-			{Name: ifaceAction},
-			{Name: ifaceValue},
-		},
-	}
-	_ = b.conn.Export(
-		introspect.NewIntrospectable(&intro),
-		dbus.ObjectPath(path),
-		"org.freedesktop.DBus.Introspectable",
-	)
-}
-
-// ensureExported exports D-Bus objects for nodes up to count.
-// Called under lock.
-func (b *Bridge) ensureExported(count int) {
-	for i := b.nodeCount; i < count; i++ {
-		path := fmt.Sprintf("/org/gui/a11y/%d", i)
-		b.export(i, path)
-	}
-}
-
-// Sync updates the bridge's node snapshot and emits focus
-// change signals. Called every frame from the GUI thread.
-func (b *Bridge) Sync(nodes []gui.A11yNode, count, focusedIdx int) {
-	if b.conn == nil {
 		return
 	}
 	b.mu.Lock()
+	b.busName = conn.Names()[0]
+	b.mu.Unlock()
+	b.export(conn)
 
-	// Grow exported objects if needed.
-	if count > b.nodeCount {
-		b.ensureExported(count)
+	call := func(path dbus.ObjectPath, method string, args ...any) *dbus.Call {
+		ctx, cancel := context.WithTimeout(ctx, connectWait)
+		defer cancel()
+		return conn.Object(registryBus, path).CallWithContext(ctx, method, 0, args...)
 	}
-
-	// Copy node data.
-	if cap(b.nodes) < count {
-		b.nodes = make([]gui.A11yNode, count)
+	// Whether anybody listens, now and whenever that changes.
+	changes := make(chan *dbus.Signal, 16)
+	conn.Signal(changes)
+	_ = conn.AddMatchSignal(dbus.WithMatchInterface(registryBus))
+	listeners := func() {
+		c := call(registryObj, registryBus+".GetRegisteredEvents")
+		if c.Err != nil || len(c.Body) != 1 {
+			return
+		}
+		events, _ := c.Body[0].([][]any)
+		b.listening.Store(len(events) > 0)
+		if len(events) > 0 {
+			// What the client is to hear first is where the keyboard is.
+			b.win.QueueCommand(func(w *gui.Window) { w.InvalidateLayout() })
+		}
 	}
-	b.nodes = b.nodes[:count]
-	copy(b.nodes, nodes[:count])
-	b.nodeCount = count
-	b.focusedIdx = focusedIdx
+	listeners()
 
-	prevFocused := b.prevFocusedIdx
-	b.prevFocusedIdx = focusedIdx
+	// The registry's Embed takes a (so) struct.
+	var desktop ref
+	if call(rootPath, socketIface+".Embed", ref{b.busName, appPath}).Store(&desktop) != nil {
+		_ = conn.Close()
+		return
+	}
+	b.mu.Lock()
+	b.conn, b.desktop = conn, desktop
 	b.mu.Unlock()
 
-	// Emit focus change signal.
-	if focusedIdx != prevFocused && focusedIdx >= 0 && focusedIdx < count {
-		path := fmt.Sprintf("/org/gui/a11y/%d", focusedIdx)
-		_ = b.conn.Emit(
-			dbus.ObjectPath(path),
-			"org.a11y.atspi.Event.Object",
-			"object:state-changed:focused",
-			"", 1, 0, dbus.MakeVariant(""),
-		)
+	for {
+		select {
+		case <-ctx.Done():
+			_ = conn.Close()
+			return
+		case <-conn.Context().Done():
+			b.listening.Store(false)
+			return
+		case <-changes:
+			for len(changes) > 0 {
+				<-changes
+			}
+			listeners()
+		case s := <-b.out:
+			// The last field was the application's root, and is a bag of
+			// properties since at-spi2-core 2.50.
+			_ = conn.Emit(s.path, s.name, s.detail, s.val1, s.val2, dbus.MakeVariant(s.any), map[string]dbus.Variant{})
+		}
+	}
+}
+
+// Sync updates the bridge's node snapshot and tells clients what
+// changed. Called from the GUI thread.
+func (b *Bridge) Sync(nodes []gui.A11yNode, count, focusedIdx int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.nodes = append(b.nodes[:0], nodes[:count]...)
+	b.focused, b.built = focusedIdx, false
+	b.title, b.active = b.win.Config.Title, b.win.HasFocus()
+	if b.listening.Load() {
+		b.tell()
 	}
 }
 
 // Destroy closes the AT-SPI2 bus connection.
 func (b *Bridge) Destroy() {
-	if b.conn != nil {
-		_ = b.conn.Close()
-		b.conn = nil
+	if b.stop != nil {
+		b.stop()
 	}
 }
 
-// Announce emits an announcement signal on the app root.
+// Announce has a screen reader say text.
 func (b *Bridge) Announce(text string) {
-	if b.conn == nil {
+	b.emit(signal{path: windowPath, name: eventObject + "Announcement", val1: 1, any: text}) // 1: polite
+}
+
+// emit sends an event, if there is anybody to hear it.
+func (b *Bridge) emit(s signal) {
+	if !b.listening.Load() {
 		return
 	}
-	_ = b.conn.Emit(
-		appPath,
-		"org.a11y.atspi.Event.Object",
-		"object:announcement",
-		text, 0, 0, dbus.MakeVariant(""),
-	)
+	select {
+	case b.out <- s:
+	default:
+	}
 }
 
-// --- D-Bus method handlers (nodeHandler) ---
-
-// GetChildAtIndex returns a (busName, objectPath) reference to
-// the child at the given index.
-func (h *nodeHandler) GetChildAtIndex(idx int32) (string, dbus.ObjectPath, *dbus.Error) {
-	h.bridge.mu.Lock()
-	defer h.bridge.mu.Unlock()
-
-	if h.index == -1 {
-		// App root: children are top-level nodes (parentIdx == -1).
-		count := 0
-		for i := range h.bridge.nodeCount {
-			if h.bridge.nodes[i].ParentIdx == -1 {
-				if count == int(idx) {
-					path := dbus.ObjectPath(fmt.Sprintf("/org/gui/a11y/%d", i))
-					return h.bridge.busName, path, nil
-				}
-				count++
-			}
+// tell emits what became different since the last call of it.
+func (b *Bridge) tell() {
+	b.build()
+	was := &b.told
+	if b.title != was.title {
+		was.title = b.title
+		b.emit(signal{path: windowPath, name: eventObject + "PropertyChange", detail: "accessible-name", any: b.title})
+	}
+	if b.active != was.active {
+		was.active = b.active
+		b.emit(signal{path: windowPath, name: eventObject + "StateChanged", detail: "active", val1: flag(b.active), any: int32(0)})
+		name := "Deactivate"
+		if b.active {
+			name = "Activate"
 		}
-		return h.bridge.busName, "/org/gui/a11y/app", nil
+		b.emit(signal{path: windowPath, name: eventWindow + name, any: b.title})
 	}
-
-	if h.index < 0 || h.index >= h.bridge.nodeCount {
-		return h.bridge.busName, "/org/gui/a11y/app", nil
+	focus := noThing
+	if b.active && b.tree.focus >= 0 {
+		focus = b.tree.things[b.tree.focus].id
 	}
-	node := &h.bridge.nodes[h.index]
-	childIdx := node.ChildrenStart + int(idx)
-	if int(idx) < 0 || int(idx) >= node.ChildrenCount || childIdx >= h.bridge.nodeCount {
-		return h.bridge.busName, "/org/gui/a11y/app", nil
-	}
-	path := dbus.ObjectPath(fmt.Sprintf("/org/gui/a11y/%d", childIdx))
-	return h.bridge.busName, path, nil
-}
-
-// ChildCount is a D-Bus property getter.
-func (h *nodeHandler) GetChildCount() (int32, *dbus.Error) {
-	h.bridge.mu.Lock()
-	defer h.bridge.mu.Unlock()
-
-	if h.index == -1 {
-		count := int32(0)
-		for i := range h.bridge.nodeCount {
-			if h.bridge.nodes[i].ParentIdx == -1 {
-				count++
-			}
+	if focus != was.focus {
+		if _, there := b.tree.byID[was.focus]; there {
+			b.emit(signal{path: pathOf(was.focus), name: eventObject + "StateChanged", detail: "focused", any: int32(0)})
 		}
-		return count, nil
-	}
-	if h.index < 0 || h.index >= h.bridge.nodeCount {
-		return 0, nil
-	}
-	return int32(h.bridge.nodes[h.index].ChildrenCount), nil
-}
-
-// GetName returns the accessible name.
-func (h *nodeHandler) GetName() (string, *dbus.Error) {
-	h.bridge.mu.Lock()
-	defer h.bridge.mu.Unlock()
-
-	if h.index == -1 {
-		return "go-gui", nil
-	}
-	if h.index < 0 || h.index >= h.bridge.nodeCount {
-		return "", nil
-	}
-	return h.bridge.nodes[h.index].Label, nil
-}
-
-// GetDescription returns the accessible description.
-func (h *nodeHandler) GetDescription() (string, *dbus.Error) {
-	h.bridge.mu.Lock()
-	defer h.bridge.mu.Unlock()
-
-	if h.index == -1 {
-		return "", nil
-	}
-	if h.index < 0 || h.index >= h.bridge.nodeCount {
-		return "", nil
-	}
-	return h.bridge.nodes[h.index].Description, nil
-}
-
-// GetRole returns the AT-SPI2 role.
-func (h *nodeHandler) GetRole() (uint32, *dbus.Error) {
-	h.bridge.mu.Lock()
-	defer h.bridge.mu.Unlock()
-
-	if h.index == -1 {
-		return roleApplication, nil
-	}
-	if h.index < 0 || h.index >= h.bridge.nodeCount {
-		return roleInvalid, nil
-	}
-	role := h.bridge.nodes[h.index].Role
-	if int(role) < len(atspiRole) {
-		return atspiRole[role], nil
-	}
-	return roleInvalid, nil
-}
-
-// GetRoleName returns the role as a string.
-func (h *nodeHandler) GetRoleName() (string, *dbus.Error) {
-	h.bridge.mu.Lock()
-	defer h.bridge.mu.Unlock()
-
-	if h.index == -1 {
-		return "application", nil
-	}
-	if h.index < 0 || h.index >= h.bridge.nodeCount {
-		return "unknown", nil
-	}
-	role := h.bridge.nodes[h.index].Role
-	if int(role) < len(atspiRoleName) && atspiRoleName[role] != "" {
-		return atspiRoleName[role], nil
-	}
-	return "unknown", nil
-}
-
-// GetState returns the AT-SPI2 state bitfield.
-func (h *nodeHandler) GetState() ([2]uint32, *dbus.Error) {
-	h.bridge.mu.Lock()
-	defer h.bridge.mu.Unlock()
-
-	if h.index == -1 {
-		var bits [2]uint32
-		setBit(&bits, stateEnabled)
-		setBit(&bits, stateSensitive)
-		setBit(&bits, stateVisible)
-		setBit(&bits, stateShowing)
-		return bits, nil
-	}
-	if h.index < 0 || h.index >= h.bridge.nodeCount {
-		return [2]uint32{}, nil
-	}
-	node := &h.bridge.nodes[h.index]
-	focused := h.index == h.bridge.focusedIdx
-	return atspiState(node.State, focused), nil
-}
-
-// GetParent returns the parent reference.
-func (h *nodeHandler) GetParent() (string, dbus.ObjectPath, *dbus.Error) {
-	h.bridge.mu.Lock()
-	defer h.bridge.mu.Unlock()
-
-	if h.index == -1 {
-		// App root's parent is the desktop (registry root).
-		return registryBus, dbus.ObjectPath(registryObj), nil
-	}
-	if h.index < 0 || h.index >= h.bridge.nodeCount {
-		return h.bridge.busName, appPath, nil
-	}
-	pIdx := h.bridge.nodes[h.index].ParentIdx
-	if pIdx < 0 {
-		return h.bridge.busName, appPath, nil
-	}
-	path := dbus.ObjectPath(fmt.Sprintf("/org/gui/a11y/%d", pIdx))
-	return h.bridge.busName, path, nil
-}
-
-// --- Component interface ---
-
-// GetExtents returns node position and size.
-func (h *nodeHandler) GetExtents(_ uint32) (int32, int32, int32, int32, *dbus.Error) {
-	h.bridge.mu.Lock()
-	defer h.bridge.mu.Unlock()
-
-	if h.index < 0 || h.index >= h.bridge.nodeCount {
-		return 0, 0, 0, 0, nil
-	}
-	n := &h.bridge.nodes[h.index]
-	return int32(n.X), int32(n.Y), int32(n.W), int32(n.H), nil
-}
-
-// GetPosition returns the node position.
-func (h *nodeHandler) GetPosition(_ uint32) (int32, int32, *dbus.Error) {
-	h.bridge.mu.Lock()
-	defer h.bridge.mu.Unlock()
-
-	if h.index < 0 || h.index >= h.bridge.nodeCount {
-		return 0, 0, nil
-	}
-	n := &h.bridge.nodes[h.index]
-	return int32(n.X), int32(n.Y), nil
-}
-
-// GetSize returns the node size.
-func (h *nodeHandler) GetSize() (int32, int32, *dbus.Error) {
-	h.bridge.mu.Lock()
-	defer h.bridge.mu.Unlock()
-
-	if h.index < 0 || h.index >= h.bridge.nodeCount {
-		return 0, 0, nil
-	}
-	n := &h.bridge.nodes[h.index]
-	return int32(n.W), int32(n.H), nil
-}
-
-// --- Action interface ---
-
-// GetNActions returns the number of available actions.
-func (h *nodeHandler) GetNActions() (int32, *dbus.Error) {
-	h.bridge.mu.Lock()
-	defer h.bridge.mu.Unlock()
-
-	if h.index < 0 || h.index >= h.bridge.nodeCount {
-		return 0, nil
-	}
-	role := h.bridge.nodes[h.index].Role
-	if role == gui.AccessRoleSlider {
-		return 5, nil // press, increment, decrement, confirm, cancel
-	}
-	return 3, nil // press, confirm, cancel
-}
-
-// GetActionName returns the name of the action at the given
-// index.
-func (h *nodeHandler) GetActionName(idx int32) (string, *dbus.Error) {
-	h.bridge.mu.Lock()
-	defer h.bridge.mu.Unlock()
-
-	role := gui.AccessRoleNone
-	if h.index >= 0 && h.index < h.bridge.nodeCount {
-		role = h.bridge.nodes[h.index].Role
-	}
-
-	if role == gui.AccessRoleSlider {
-		switch idx {
-		case 0:
-			return "press", nil
-		case 1:
-			return "increment", nil
-		case 2:
-			return "decrement", nil
-		case 3:
-			return "confirm", nil
-		case 4:
-			return "cancel", nil
-		}
-		return "", nil
-	}
-
-	switch idx {
-	case 0:
-		return "press", nil
-	case 1:
-		return "confirm", nil
-	case 2:
-		return "cancel", nil
-	}
-	return "", nil
-}
-
-// DoAction performs the action at the given index.
-func (h *nodeHandler) DoAction(idx int32) (bool, *dbus.Error) {
-	if h.bridge.actionCallback == nil {
-		return false, nil
-	}
-	h.bridge.mu.Lock()
-	nodeIdx := h.index
-	role := gui.AccessRoleNone
-	if nodeIdx >= 0 && nodeIdx < h.bridge.nodeCount {
-		role = h.bridge.nodes[nodeIdx].Role
-	}
-	h.bridge.mu.Unlock()
-
-	if nodeIdx < 0 {
-		return false, nil
-	}
-
-	var action int
-	if role == gui.AccessRoleSlider {
-		switch idx {
-		case 0:
-			action = gui.A11yActionPress
-		case 1:
-			action = gui.A11yActionIncrement
-		case 2:
-			action = gui.A11yActionDecrement
-		case 3:
-			action = gui.A11yActionConfirm
-		case 4:
-			action = gui.A11yActionCancel
-		default:
-			return false, nil
-		}
+		was.focus = focus
 	} else {
-		switch idx {
-		case 0:
-			action = gui.A11yActionPress
-		case 1:
-			action = gui.A11yActionConfirm
-		case 2:
-			action = gui.A11yActionCancel
-		default:
-			return false, nil
+		focus = noThing
+	}
+	for id, s := range was.things {
+		i, there := b.tree.byID[id]
+		if !there {
+			delete(was.things, id)
+			continue
+		}
+		now := b.said(&b.tree.things[i])
+		if now == s {
+			continue
+		}
+		was.things[id] = now
+		path := pathOf(id)
+		if now.name != s.name {
+			b.emit(signal{path: path, name: eventObject + "PropertyChange", detail: "accessible-name", any: now.name})
+		}
+		if now.description != s.description {
+			b.emit(signal{path: path, name: eventObject + "PropertyChange", detail: "accessible-description", any: now.description})
+		}
+		for bit, name := range stateNames {
+			if on := now.state>>bit&1 == 1; on != (s.state>>bit&1 == 1) {
+				b.emit(signal{path: path, name: eventObject + "StateChanged", detail: name, val1: flag(on), any: int32(0)})
+			}
 		}
 	}
-
-	h.bridge.actionCallback(action, nodeIdx)
-	return true, nil
-}
-
-// --- Value interface ---
-
-// GetCurrentValue returns the current numeric value.
-func (h *nodeHandler) GetCurrentValue() (float64, *dbus.Error) {
-	h.bridge.mu.Lock()
-	defer h.bridge.mu.Unlock()
-
-	if h.index < 0 || h.index >= h.bridge.nodeCount {
-		return 0, nil
+	if focus != noThing {
+		b.emit(signal{path: pathOf(focus), name: eventObject + "StateChanged", detail: "focused", val1: 1, any: int32(0)})
 	}
-	return float64(h.bridge.nodes[h.index].ValueNum), nil
 }
 
-// GetMaximumValue returns the maximum numeric value.
-func (h *nodeHandler) GetMaximumValue() (float64, *dbus.Error) {
-	h.bridge.mu.Lock()
-	defer h.bridge.mu.Unlock()
-
-	if h.index < 0 || h.index >= h.bridge.nodeCount {
-		return 0, nil
+func flag(on bool) int32 {
+	if on {
+		return 1
 	}
-	return float64(h.bridge.nodes[h.index].ValueMax), nil
+	return 0
 }
 
-// GetMinimumValue returns the minimum numeric value.
-func (h *nodeHandler) GetMinimumValue() (float64, *dbus.Error) {
-	h.bridge.mu.Lock()
-	defer h.bridge.mu.Unlock()
-
-	if h.index < 0 || h.index >= h.bridge.nodeCount {
-		return 0, nil
+// appName is what a client calls the application.
+func (b *Bridge) appName() string {
+	if name := b.win.Config.AppInfo.Name; name != "" {
+		return name
 	}
-	return float64(h.bridge.nodes[h.index].ValueMin), nil
-}
-
-// GetMinimumIncrement returns the smallest meaningful value
-// step. Returns 0 (unspecified).
-func (h *nodeHandler) GetMinimumIncrement() (float64, *dbus.Error) {
-	return 0, nil
+	return filepath.Base(os.Args[0])
 }

@@ -9,7 +9,7 @@ import (
 // TestBridgeNoopInit verifies Init does not panic on noop.
 func TestBridgeNoopInit(t *testing.T) {
 	var b Bridge
-	b.Init(nil)
+	b.Init(nil, nil)
 }
 
 // TestBridgeNoopSync verifies Sync does not panic on noop.
@@ -34,7 +34,7 @@ func TestBridgeNoopAnnounce(t *testing.T) {
 func TestBridgeNoopMultipleCalls(t *testing.T) {
 	var b Bridge
 	for range 5 {
-		b.Init(nil)
+		b.Init(nil, nil)
 		b.Sync(nil, 0, 0)
 		b.Announce("msg")
 	}

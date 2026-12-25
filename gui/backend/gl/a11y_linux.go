@@ -12,7 +12,7 @@ func (n *nativePlatform) A11yInit(cb func(int, int)) {
 	// stack a second live bus connection onto the first.
 	n.A11yDestroy()
 	n.a11y = &atspi.Bridge{}
-	n.a11y.Init(cb)
+	n.a11y.Init(n.w, cb)
 }
 
 func (n *nativePlatform) A11ySync(nodes []gui.A11yNode, count, focusedIdx int) {

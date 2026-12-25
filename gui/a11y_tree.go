@@ -3,6 +3,7 @@ package gui
 import (
 	"strconv"
 	"time"
+	"unicode"
 )
 
 // Accessibility action constants.
@@ -17,6 +18,9 @@ const (
 // A11yNode is a flat accessibility node pushed to the native
 // accessibility backend each frame.
 type A11yNode struct {
+	// ID is the widget's effective ID, empty for one without. With one a
+	// node is the same thing in every sync, wherever it is in the array.
+	ID            string
 	Label         string
 	Value         string
 	Description   string
@@ -29,6 +33,7 @@ type A11yNode struct {
 	ValueMax      float32
 	State         AccessState
 	Role          AccessRole
+	Focusable     bool
 }
 
 type liveNode struct {
@@ -208,7 +213,7 @@ func a11yCollectDepth(
 	turned = turned || s.xf != nil || s.QuarterTurns > 0
 
 	// Skip shapes without a11y role but recurse children.
-	if s.A11YRole == AccessRoleNone {
+	if a11ySkipped(s) {
 		for i := range layout.Children {
 			if fi := a11yCollectDepth(&layout.Children[i], parentIdx, nodes, focusID, live, turned, depth+1); fi >= 0 {
 				focusedIdx = fi
@@ -263,6 +268,8 @@ func a11yCollectDepth(
 	}
 
 	*nodes = append(*nodes, A11yNode{
+		ID:          s.idKey(),
+		Focusable:   s.Focusable,
 		Role:        s.A11YRole,
 		State:       state,
 		Label:       label,
@@ -306,6 +313,28 @@ func a11yCollectDepth(
 	(*nodes)[nodeIdx].ChildrenCount = childrenCount
 
 	return focusedIdx
+}
+
+// a11ySkipped reports whether a shape has no node of its own: one without a
+// role, and an icon that is a character of an icon font. That is a code point
+// for private use, which a screen reader reads as its number or not at all.
+func a11ySkipped(s *Shape) bool {
+	if s.A11YRole != AccessRoleStaticText {
+		return s.A11YRole == AccessRoleNone
+	}
+	label := shapeA11yLabel(s)
+	if s.a11Y != nil && s.a11Y.Label != "" {
+		label = s.a11Y.Label
+	}
+	if label == "" {
+		return false
+	}
+	for _, r := range label {
+		if !unicode.Is(unicode.Co, r) {
+			return false
+		}
+	}
+	return true
 }
 
 // a11yValueText formats AccessInfo numeric values as text.
@@ -435,7 +464,7 @@ func a11yFindLayoutWalk(layout *Layout, target int, counter *int, depth int) *La
 	}
 	// Skip shapes without a11y role but recurse children
 	// (same logic as a11yCollect).
-	if layout.Shape.A11YRole == AccessRoleNone {
+	if a11ySkipped(layout.Shape) {
 		for i := range layout.Children {
 			if found := a11yFindLayoutWalk(&layout.Children[i], target, counter, depth+1); found != nil {
 				return found

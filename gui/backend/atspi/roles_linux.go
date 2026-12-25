@@ -4,126 +4,122 @@ package atspi
 
 import "github.com/go-gui-org/go-gui/gui"
 
-// AT-SPI2 role constants.
+// AT-SPI2 roles: the position of each in AtspiRole (at-spi2-core
+// atspi/atspi-constants.h). Clients know a role by this number only.
 const (
-	roleInvalid     uint32 = 0
-	rolePushButton  uint32 = 42
-	roleCheckBox    uint32 = 7
-	roleColorChsr   uint32 = 8
-	roleComboBox    uint32 = 9
-	roleDateEditor  uint32 = 15
-	roleDialog      uint32 = 16
-	roleToggleBtn   uint32 = 62
-	rolePanel       uint32 = 38
-	roleHeading     uint32 = 81
-	roleImage       uint32 = 26
-	roleLink        uint32 = 80
-	roleList        uint32 = 30
-	roleListItem    uint32 = 31
-	roleMenu        uint32 = 32
-	roleMenuBar     uint32 = 33
-	roleMenuItem    uint32 = 34
-	roleProgressBr  uint32 = 41
-	roleRadioBtn    uint32 = 43
-	roleRadioGroup  uint32 = 38 // panel
-	roleScrollPane  uint32 = 47
-	roleScrollBar   uint32 = 46
-	roleSlider      uint32 = 48
-	roleSeparator   uint32 = 49
-	roleLabel       uint32 = 60
-	roleSwitchTgl   uint32 = 62
-	rolePageTab     uint32 = 36
-	rolePageTabLst  uint32 = 37
-	roleEntry       uint32 = 22
-	roleTextArea    uint32 = 22
-	roleToolbar     uint32 = 63
-	roleTree        uint32 = 64
-	roleTreeItem    uint32 = 65
-	roleApplication uint32 = 75
-	roleFrame       uint32 = 21
+	roleInvalid      uint32 = 0
+	roleCheckBox     uint32 = 7
+	roleColorChooser uint32 = 9
+	roleComboBox     uint32 = 11
+	roleDateEditor   uint32 = 12
+	roleDialog       uint32 = 16
+	roleFrame        uint32 = 23
+	roleImage        uint32 = 27
+	roleLabel        uint32 = 29
+	roleList         uint32 = 31
+	roleListItem     uint32 = 32
+	roleMenu         uint32 = 33
+	roleMenuBar      uint32 = 34
+	roleMenuItem     uint32 = 35
+	rolePageTab      uint32 = 37
+	rolePageTabList  uint32 = 38
+	rolePanel        uint32 = 39
+	rolePasswordText uint32 = 40
+	roleProgressBar  uint32 = 42
+	roleButton       uint32 = 43
+	roleRadioButton  uint32 = 44
+	roleScrollBar    uint32 = 48
+	roleScrollPane   uint32 = 49
+	roleSeparator    uint32 = 50
+	roleSlider       uint32 = 51
+	roleText         uint32 = 61
+	roleToggleButton uint32 = 62
+	roleToolBar      uint32 = 63
+	roleTree         uint32 = 65
+	roleApplication  uint32 = 75
+	roleEntry        uint32 = 79
+	roleHeading      uint32 = 83
+	roleLink         uint32 = 88
+	roleTreeItem     uint32 = 91
+	roleSwitch       uint32 = 130
 )
 
-// atspiRole maps AccessRole to AT-SPI2 role uint32.
-var atspiRole [gui.AccessRoleToggleButton + 1]uint32
+// atspiRole maps AccessRole to AT-SPI2 role uint32. A grid is a panel: a
+// table owes its clients the Table interface.
+var atspiRole = [...]uint32{
+	gui.AccessRoleNone:         roleInvalid,
+	gui.AccessRoleButton:       roleButton,
+	gui.AccessRoleCheckbox:     roleCheckBox,
+	gui.AccessRoleColorWell:    roleColorChooser,
+	gui.AccessRoleCombobox:     roleComboBox,
+	gui.AccessRoleDateField:    roleDateEditor,
+	gui.AccessRoleDialog:       roleDialog,
+	gui.AccessRoleDisclosure:   roleToggleButton,
+	gui.AccessRoleGrid:         rolePanel,
+	gui.AccessRoleGridCell:     rolePanel,
+	gui.AccessRoleGroup:        rolePanel,
+	gui.AccessRoleHeading:      roleHeading,
+	gui.AccessRoleImage:        roleImage,
+	gui.AccessRoleLink:         roleLink,
+	gui.AccessRoleList:         roleList,
+	gui.AccessRoleListItem:     roleListItem,
+	gui.AccessRoleMenu:         roleMenu,
+	gui.AccessRoleMenuBar:      roleMenuBar,
+	gui.AccessRoleMenuItem:     roleMenuItem,
+	gui.AccessRoleProgressBar:  roleProgressBar,
+	gui.AccessRoleRadioButton:  roleRadioButton,
+	gui.AccessRoleRadioGroup:   rolePanel,
+	gui.AccessRoleScrollArea:   roleScrollPane,
+	gui.AccessRoleScrollBar:    roleScrollBar,
+	gui.AccessRoleSlider:       roleSlider,
+	gui.AccessRoleSplitter:     roleSeparator,
+	gui.AccessRoleStaticText:   roleLabel,
+	gui.AccessRoleSwitchToggle: roleSwitch,
+	gui.AccessRoleTab:          rolePageTabList,
+	gui.AccessRoleTabItem:      rolePageTab,
+	gui.AccessRoleTextField:    roleEntry,
+	gui.AccessRoleTextArea:     roleText,
+	gui.AccessRoleToolbar:      roleToolBar,
+	gui.AccessRoleTree:         roleTree,
+	gui.AccessRoleTreeItem:     roleTreeItem,
+	gui.AccessRoleToggleButton: roleToggleButton,
+}
 
-// atspiRoleName maps AccessRole to AT-SPI2 role name strings
-// used by screen readers.
-var atspiRoleName [gui.AccessRoleToggleButton + 1]string
-
-func init() {
-	atspiRole[gui.AccessRoleNone] = roleInvalid
-	atspiRole[gui.AccessRoleButton] = rolePushButton
-	atspiRole[gui.AccessRoleCheckbox] = roleCheckBox
-	atspiRole[gui.AccessRoleColorWell] = roleColorChsr
-	atspiRole[gui.AccessRoleCombobox] = roleComboBox
-	atspiRole[gui.AccessRoleDateField] = roleDateEditor
-	atspiRole[gui.AccessRoleDialog] = roleDialog
-	atspiRole[gui.AccessRoleDisclosure] = roleToggleBtn
-	atspiRole[gui.AccessRoleGrid] = rolePanel
-	atspiRole[gui.AccessRoleGridCell] = rolePanel
-	atspiRole[gui.AccessRoleGroup] = rolePanel
-	atspiRole[gui.AccessRoleHeading] = roleHeading
-	atspiRole[gui.AccessRoleImage] = roleImage
-	atspiRole[gui.AccessRoleLink] = roleLink
-	atspiRole[gui.AccessRoleList] = roleList
-	atspiRole[gui.AccessRoleListItem] = roleListItem
-	atspiRole[gui.AccessRoleMenu] = roleMenu
-	atspiRole[gui.AccessRoleMenuBar] = roleMenuBar
-	atspiRole[gui.AccessRoleMenuItem] = roleMenuItem
-	atspiRole[gui.AccessRoleProgressBar] = roleProgressBr
-	atspiRole[gui.AccessRoleRadioButton] = roleRadioBtn
-	atspiRole[gui.AccessRoleRadioGroup] = roleRadioGroup
-	atspiRole[gui.AccessRoleScrollArea] = roleScrollPane
-	atspiRole[gui.AccessRoleScrollBar] = roleScrollBar
-	atspiRole[gui.AccessRoleSlider] = roleSlider
-	atspiRole[gui.AccessRoleSplitter] = roleSeparator
-	atspiRole[gui.AccessRoleStaticText] = roleLabel
-	atspiRole[gui.AccessRoleSwitchToggle] = roleSwitchTgl
-	atspiRole[gui.AccessRoleTab] = rolePageTabLst
-	atspiRole[gui.AccessRoleTabItem] = rolePageTab
-	atspiRole[gui.AccessRoleTextField] = roleEntry
-	atspiRole[gui.AccessRoleTextArea] = roleTextArea
-	atspiRole[gui.AccessRoleToolbar] = roleToolbar
-	atspiRole[gui.AccessRoleTree] = roleTree
-	atspiRole[gui.AccessRoleTreeItem] = roleTreeItem
-	// ROLE_TOGGLE_BUTTON with CHECKED, which Orca reads as "pressed"
-	// (#1483). The constant's name predates the toggle-button role.
-	atspiRole[gui.AccessRoleToggleButton] = roleSwitchTgl
-
-	atspiRoleName[gui.AccessRoleNone] = "unknown"
-	atspiRoleName[gui.AccessRoleButton] = "push button"
-	atspiRoleName[gui.AccessRoleCheckbox] = "check box"
-	atspiRoleName[gui.AccessRoleColorWell] = "color chooser"
-	atspiRoleName[gui.AccessRoleCombobox] = "combo box"
-	atspiRoleName[gui.AccessRoleDateField] = "date editor"
-	atspiRoleName[gui.AccessRoleDialog] = "dialog"
-	atspiRoleName[gui.AccessRoleDisclosure] = "toggle button"
-	atspiRoleName[gui.AccessRoleGrid] = "panel"
-	atspiRoleName[gui.AccessRoleGridCell] = "panel"
-	atspiRoleName[gui.AccessRoleGroup] = "panel"
-	atspiRoleName[gui.AccessRoleHeading] = "heading"
-	atspiRoleName[gui.AccessRoleImage] = "image"
-	atspiRoleName[gui.AccessRoleLink] = "link"
-	atspiRoleName[gui.AccessRoleList] = "list"
-	atspiRoleName[gui.AccessRoleListItem] = "list item"
-	atspiRoleName[gui.AccessRoleMenu] = "menu"
-	atspiRoleName[gui.AccessRoleMenuBar] = "menu bar"
-	atspiRoleName[gui.AccessRoleMenuItem] = "menu item"
-	atspiRoleName[gui.AccessRoleProgressBar] = "progress bar"
-	atspiRoleName[gui.AccessRoleRadioButton] = "radio button"
-	atspiRoleName[gui.AccessRoleRadioGroup] = "panel"
-	atspiRoleName[gui.AccessRoleScrollArea] = "scroll pane"
-	atspiRoleName[gui.AccessRoleScrollBar] = "scroll bar"
-	atspiRoleName[gui.AccessRoleSlider] = "slider"
-	atspiRoleName[gui.AccessRoleSplitter] = "separator"
-	atspiRoleName[gui.AccessRoleStaticText] = "label"
-	atspiRoleName[gui.AccessRoleSwitchToggle] = "toggle button"
-	atspiRoleName[gui.AccessRoleTab] = "page tab list"
-	atspiRoleName[gui.AccessRoleTabItem] = "page tab"
-	atspiRoleName[gui.AccessRoleTextField] = "entry"
-	atspiRoleName[gui.AccessRoleTextArea] = "entry"
-	atspiRoleName[gui.AccessRoleToolbar] = "tool bar"
-	atspiRoleName[gui.AccessRoleTree] = "tree"
-	atspiRoleName[gui.AccessRoleTreeItem] = "tree item"
-	atspiRoleName[gui.AccessRoleToggleButton] = "toggle button"
+// roleNames are the names that go with the numbers.
+var roleNames = map[uint32]string{
+	roleInvalid:      "invalid",
+	roleCheckBox:     "check box",
+	roleColorChooser: "color chooser",
+	roleComboBox:     "combo box",
+	roleDateEditor:   "date editor",
+	roleDialog:       "dialog",
+	roleFrame:        "frame",
+	roleImage:        "image",
+	roleLabel:        "label",
+	roleList:         "list",
+	roleListItem:     "list item",
+	roleMenu:         "menu",
+	roleMenuBar:      "menu bar",
+	roleMenuItem:     "menu item",
+	rolePageTab:      "page tab",
+	rolePageTabList:  "page tab list",
+	rolePanel:        "panel",
+	rolePasswordText: "password text",
+	roleProgressBar:  "progress bar",
+	roleButton:       "button",
+	roleRadioButton:  "radio button",
+	roleScrollBar:    "scroll bar",
+	roleScrollPane:   "scroll pane",
+	roleSeparator:    "separator",
+	roleSlider:       "slider",
+	roleText:         "text",
+	roleToggleButton: "toggle button",
+	roleToolBar:      "tool bar",
+	roleTree:         "tree",
+	roleApplication:  "application",
+	roleEntry:        "entry",
+	roleHeading:      "heading",
+	roleLink:         "link",
+	roleTreeItem:     "tree item",
+	roleSwitch:       "switch",
 }

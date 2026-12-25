@@ -10,7 +10,7 @@ import "github.com/go-gui-org/go-gui/gui"
 type Bridge struct{}
 
 // Init is a no-op on non-Linux platforms.
-func (b *Bridge) Init(_ func(action, index int)) {}
+func (b *Bridge) Init(_ *gui.Window, _ func(action, index int)) {}
 
 // Sync is a no-op on non-Linux platforms.
 func (b *Bridge) Sync(_ []gui.A11yNode, _, _ int) {}
