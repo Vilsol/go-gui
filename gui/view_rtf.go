@@ -467,6 +467,9 @@ func rtfRunsKey(rt *RichText) uint64 {
 		h = Fnv64Str(h, r.Text)
 		h = Fnv64Byte(h, fnvUnitSep)
 		h = fnvTextStyle(h, r.Style)
+		for _, c := range [...]Color{r.Style.Color, r.Style.BgColor, r.Style.StrokeColor} {
+			h = fnvU64(h, uint64(c.R)<<24|uint64(c.G)<<16|uint64(c.B)<<8|uint64(c.A))
+		}
 		h = Fnv64Str(h, r.Link)
 		h = Fnv64Byte(h, fnvUnitSep)
 		h = Fnv64Str(h, r.Tooltip)
