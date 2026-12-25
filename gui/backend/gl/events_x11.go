@@ -176,6 +176,10 @@ func (b *Backend) handleXEvent(ev xgb.Event) {
 		case 7:
 			b.emitScroll(-x11ScrollLines, 0, e.EventX, e.EventY, e.State)
 		default:
+			if e.Detail == 8 || e.Detail == 9 {
+				b.emit(gui.Event{Type: gui.EventMouseDown, MouseButton: gui.MouseBack + gui.MouseButton(e.Detail-8)})
+				break
+			}
 			btn := x11key.MapButton(byte(e.Detail))
 			// Back, forward and other extra buttons send no release
 			// (that case passes 1-3 only), so they are not presses:

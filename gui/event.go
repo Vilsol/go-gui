@@ -79,6 +79,10 @@ const (
 	MouseRight   MouseButton = 1
 	MouseMiddle  MouseButton = 2
 	MouseInvalid MouseButton = 256
+	// MouseBack and MouseForward press no widget: only Window.OnEvent
+	// hears of them, and of their press alone.
+	MouseBack    MouseButton = 257
+	MouseForward MouseButton = 258
 )
 
 // MouseCursor represents the shape of the mouse cursor.

@@ -22,7 +22,12 @@ func (w *Window) EventFn(e *Event) {
 	// nor the release of one: as MouseInvalid it would still fire an
 	// any-button OnClick, take focus, or end a left drag's lock (#1098).
 	if (e.Type == EventMouseDown || e.Type == EventMouseUp) &&
-		e.MouseButton == MouseInvalid {
+		e.MouseButton >= MouseInvalid {
+		if e.MouseButton != MouseInvalid && e.Type == EventMouseDown && w.OnEvent != nil {
+			w.OnEvent(e, w)
+			w.markLayoutRefresh(refreshInput)
+			w.wakeMain()
+		}
 		return
 	}
 

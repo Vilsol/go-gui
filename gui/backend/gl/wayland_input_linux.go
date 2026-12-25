@@ -29,9 +29,13 @@ import (
 
 // evdev pointer buttons (linux/input-event-codes.h).
 const (
-	btnLeft   = 0x110
-	btnRight  = 0x111
-	btnMiddle = 0x112
+	btnLeft    = 0x110
+	btnRight   = 0x111
+	btnMiddle  = 0x112
+	btnSide    = 0x113 // back, as btnBack
+	btnExtra   = 0x114 // forward, as btnForward
+	btnForward = 0x115
+	btnBack    = 0x116
 )
 
 // X11 button state bits, so x11key.MapModifiers reports held buttons as
@@ -299,6 +303,14 @@ func (s *wlSeat) pointerMotion(_ uint32, x, y wl.Fixed) {
 func (s *wlSeat) pointerButton(serial, _ uint32, button, state uint32) {
 	btn, bit, ok := wlButton(button)
 	b := s.ptrFocus
+	if b != nil && state == wl.PointerButtonStatePressed {
+		switch button {
+		case btnSide, btnBack:
+			b.emit(gui.Event{Type: gui.EventMouseDown, MouseButton: gui.MouseBack})
+		case btnExtra, btnForward:
+			b.emit(gui.Event{Type: gui.EventMouseDown, MouseButton: gui.MouseForward})
+		}
+	}
 	if !ok || b == nil {
 		return
 	}
