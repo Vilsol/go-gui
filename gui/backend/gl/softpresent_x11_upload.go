@@ -30,6 +30,7 @@ package gl
 import (
 	"encoding/binary"
 	"fmt"
+	"image"
 	"log"
 
 	"github.com/jezek/xgb"
@@ -100,11 +101,14 @@ func (s *x11ShmSeg) free(conn *xgb.Conn) {
 	s.mem = nil
 }
 
-// put uploads sp.last: through the shm segment when the window has one or
-// can get one, with core PutImage otherwise.
-func (sp *softPresent) put() {
+// put uploads region of sp.last: through the shm segment when the window has one
+// or can get one, with core PutImage otherwise.
+func (sp *softPresent) put(region image.Rectangle) {
+	if region.Empty() {
+		return
+	}
 	if sp.shmOK {
-		err := sp.putShm()
+		err := sp.putShm(region)
 		if err == nil {
 			return
 		}
@@ -113,12 +117,12 @@ func (sp *softPresent) put() {
 		log.Printf("%v; using core PutImage", err)
 		sp.shmOK = false
 	}
-	sp.putCore()
+	sp.putCore(region)
 }
 
-// putShm swizzles sp.last into the segment and shows it with one
+// putShm swizzles region of sp.last into the segment and shows it with one
 // ShmPutImage. A new frame size gets a new segment first.
-func (sp *softPresent) putShm() error {
+func (sp *softPresent) putShm(region image.Rectangle) error {
 	if s := sp.shm; s == nil || s.w != sp.lastW || s.h != sp.lastH {
 		sp.shm.free(sp.conn)
 		sp.shm = nil
@@ -127,29 +131,30 @@ func (sp *softPresent) putShm() error {
 			return err
 		}
 		sp.shm = seg
+		region = image.Rect(0, 0, sp.lastW, sp.lastH)
 	}
-	w, h := uint16(sp.lastW), uint16(sp.lastH)
-	swizzleBGRA(sp.shm.mem, sp.last[:sp.lastW*sp.lastH*4])
+	swizzleRect(sp.shm.mem, sp.last, sp.lastW*4, region)
 	// SendEvent 0: no completion event. The round trip in pace or sync
 	// is what says the server is done with the segment.
-	shm.PutImage(sp.conn, xproto.Drawable(sp.win), sp.gc, w, h, 0, 0, w, h, 0, 0,
+	x, y, w, h := uint16(region.Min.X), uint16(region.Min.Y), uint16(region.Dx()), uint16(region.Dy())
+	shm.PutImage(sp.conn, xproto.Drawable(sp.win), sp.gc, uint16(sp.lastW), uint16(sp.lastH), x, y, w, h, int16(x), int16(y),
 		sp.depth, xproto.ImageFormatZPixmap, 0, sp.shm.seg, 0)
 	return nil
 }
 
-// putCore uploads sp.last with core PutImage in row bands that each fit one
+// putCore uploads the rows of region with core PutImage in bands that each fit one
 // request. Each request is built in sp.req, reused across bands and frames:
 // the header is written in place and the band swizzled straight after it.
 // xgb's NewRequest returns once the bytes are on the wire (or the
 // connection is gone), so the buffer is free again for the next band.
-func (sp *softPresent) putCore() {
+func (sp *softPresent) putCore(region image.Rectangle) {
 	rows := bandRows(sp.lastW, sp.maxReq)
 	rowBytes := sp.lastW * 4
 	if need := putImageHeader + rows*rowBytes; cap(sp.req) < need {
 		sp.req = make([]byte, need)
 	}
-	for y := 0; y < sp.lastH; y += rows {
-		n := min(rows, sp.lastH-y)
+	for y := region.Min.Y; y < region.Max.Y; y += rows {
+		n := min(rows, region.Max.Y-y)
 		req := sp.req[:putImageHeader+n*rowBytes]
 		putImageRequestHeader(req, uint32(sp.win), uint32(sp.gc),
 			uint16(sp.lastW), uint16(n), int16(y), sp.depth)

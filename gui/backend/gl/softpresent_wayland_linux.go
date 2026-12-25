@@ -54,6 +54,8 @@ type wlSoftSlot struct {
 	mem  []byte
 	buf  wl.Buffer
 	busy bool
+	// stale is where mem differs from the frame drawn last.
+	stale image.Rectangle
 }
 
 // wlSlotRing hands out a free buffer of the frame's size. alloc and free are
@@ -169,7 +171,7 @@ func (d *wlDisplay) newShmSlot(w, h int32, format uint32) (*wlSoftSlot, error) {
 		return nil, fmt.Errorf("wayland: soft: mmap: %w", err)
 	}
 	pool := d.shm.CreatePool(fd, int32(n))
-	s := &wlSoftSlot{w: w, h: h, mem: mem}
+	s := &wlSoftSlot{w: w, h: h, mem: mem, stale: image.Rect(0, 0, int(w), int(h))}
 	s.buf = pool.CreateBuffer(0, w, h, w*4, format)
 	pool.Destroy()
 	// One closure per slot, made here and never per frame.
@@ -185,20 +187,6 @@ func freeShmSlot(s *wlSoftSlot) {
 	if s.mem != nil {
 		_ = unix.Munmap(s.mem)
 		s.mem = nil
-	}
-}
-
-// copyBGRA swizzles img into dst, rows packed at 4 bytes per pixel. One
-// swizzleBGRA call covers a tight image; a strided one goes row by row.
-func copyBGRA(dst []byte, img *image.RGBA) {
-	w, h := img.Rect.Dx(), img.Rect.Dy()
-	row := w * 4
-	if img.Stride == row {
-		swizzleBGRA(dst, img.Pix[:row*h])
-		return
-	}
-	for y := range h {
-		swizzleBGRA(dst[y*row:(y+1)*row], img.Pix[y*img.Stride:y*img.Stride+row])
 	}
 }
 
@@ -229,13 +217,20 @@ func (sp *wlSoftPresent) present(ww *wlWindow, w *gui.Window, physW, physH int32
 		return false
 	}
 	sp.errLogged = false
-	copyBGRA(slot.mem, img)
+	damage := sp.r.Damage()
+	for _, s := range sp.ring.slots {
+		if s != nil {
+			s.stale = s.stale.Union(damage)
+		}
+	}
+	swizzleRect(slot.mem, img.Pix, img.Stride, slot.stale.Intersect(img.Rect))
+	slot.stale = image.Rectangle{}
 	// The frame callback is asked for before the commit it belongs to, as
 	// the GL path does before its swap.
 	ww.requestFrame(now)
 	ww.surface.Attach(slot.buf, 0, 0)
 	if ww.surface.Version() >= 4 {
-		ww.surface.DamageBuffer(0, 0, physW, physH)
+		ww.surface.DamageBuffer(int32(damage.Min.X), int32(damage.Min.Y), int32(damage.Dx()), int32(damage.Dy()))
 	} else {
 		ww.surface.Damage(0, 0, ww.logW, ww.logH)
 	}
@@ -296,7 +291,7 @@ func (d *wlDisplay) useNamedSoft() error {
 	if !d.shm.Valid() {
 		return errNoShm
 	}
-	d.soft = true
+	d.soft, d.softWhy = true, gui.CPURenderer{Asked: true}
 	return nil
 }
 
@@ -305,7 +300,8 @@ func (d *wlDisplay) useNamedSoft() error {
 // they differ (#1265). The probe's context is current on this thread only
 // while it runs; New and runAppE have locked the thread.
 func (d *wlDisplay) autoPickSoft(dpy uintptr) {
-	soft, why := waylandAutoSoft(probeContext(dpy, d.eglConfig), d.shm.Valid())
+	res := probeContext(dpy, d.eglConfig)
+	soft, why := waylandAutoSoft(res, d.shm.Valid())
 	if why != "" {
 		log.Print(why)
 	}
@@ -316,7 +312,7 @@ func (d *wlDisplay) autoPickSoft(dpy uintptr) {
 	// only GOGUI_RENDERER=soft avoids loading it.
 	eglTerminate(dpy)
 	d.eglDpy, d.eglConfig = 0, 0
-	d.soft = true
+	d.soft, d.softWhy = true, gui.CPURenderer{Driver: res.renderer}
 }
 
 // initGLWayland gives a configured window its EGL window, surface and

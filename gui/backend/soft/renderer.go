@@ -43,6 +43,11 @@ type Renderer struct {
 	r     *renderer
 	root  *buffer
 	scale float32
+	// last is what root was drawn from, nil if that is not known, and spare is
+	// for the next frame. measured is tm.changes of then.
+	last, spare *frameLog
+	measured    int
+	damage      image.Rectangle
 }
 
 // NewRenderer prepares w for live software rendering at the given device
@@ -92,7 +97,7 @@ func (lr *Renderer) Draw(w *gui.Window, width, height int) (*image.RGBA, error) 
 	}
 	if lr.root == nil || lr.root.img.Rect.Dx() != width ||
 		lr.root.img.Rect.Dy() != height {
-		lr.root = newBuffer(width, height)
+		lr.root, lr.last = newBuffer(width, height), nil
 	}
 	// The GPU backends set this under the same lock before replaying the
 	// stream; render kinds that size by device pixels read it.
@@ -102,10 +107,38 @@ func (lr *Renderer) Draw(w *gui.Window, width, height int) (*image.RGBA, error) 
 		w.BackingScale = lr.scale
 		w.InvalidateLayout()
 	}
-	lr.r.bind(lr.root)
-	lr.r.drawPass(w.Renderers(), w.FrameBackground())
+	if lr.measured != lr.tm.changes {
+		lr.measured, lr.last = lr.tm.changes, nil
+	}
+	cmds, bounds := w.Renderers(), lr.root.img.Rect
+	now := lr.spare
+	if now == nil {
+		now = &frameLog{}
+	}
+	now.record(lr.r, cmds, w.FrameBackground(), bounds)
+	lr.damage = bounds
+	if lr.last != nil {
+		lr.damage = now.changed(lr.r, lr.last, cmds, bounds)
+	}
+	lr.last, lr.spare = nil, lr.last // nil: until all of it is drawn
+	if !lr.damage.Empty() {
+		lr.r.bind(lr.root)
+		if !now.whole {
+			lr.root.limit, lr.root.clip = lr.damage, lr.damage
+			lr.r.log, lr.r.covered = now, now.uncover(lr.damage)
+		}
+		lr.r.drawPass(cmds, w.FrameBackground())
+		lr.r.log = nil
+	}
+	lr.last = now
 	return lr.root.img, nil
 }
+
+// Damage is where the image of the last Draw differs from that of the one before:
+// empty for nowhere.
+//
+// exportaudit:keep — the soft present paths of gui/backend/gl
+func (lr *Renderer) Damage() image.Rectangle { return lr.damage }
 
 // SetScale moves the renderer to a new device pixel ratio, as when a window
 // crosses to a monitor with another scale. The window keeps its text
@@ -127,6 +160,7 @@ func (lr *Renderer) SetScale(scale float32) error {
 	}
 	lr.scale = scale
 	lr.r.scale = scale
+	lr.last = nil
 	return nil
 }
 
@@ -157,4 +191,5 @@ func (lr *Renderer) Release() {
 	// first and never reach r.
 	lr.r = nil
 	lr.root = nil
+	lr.last, lr.spare = nil, nil
 }

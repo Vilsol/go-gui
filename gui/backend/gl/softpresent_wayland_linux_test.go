@@ -179,37 +179,29 @@ func TestWlShmFormat(t *testing.T) {
 	}
 }
 
-// TestCopyBGRA: the frame lands in the buffer as B, G, R, A per pixel, the
-// memory order of the little-endian [A]RGB8888 formats, for a tight image
-// and for one whose stride is wider than its rows.
-func TestCopyBGRA(t *testing.T) {
-	tight := image.NewRGBA(image.Rect(0, 0, 2, 2))
-	copy(tight.Pix, []byte{
-		1, 2, 3, 4, 5, 6, 7, 8,
-		9, 10, 11, 12, 13, 14, 15, 16,
-	})
-	want := []byte{
-		3, 2, 1, 4, 7, 6, 5, 8,
-		11, 10, 9, 12, 15, 14, 13, 16,
-	}
-	dst := make([]byte, 16)
-	copyBGRA(dst, tight)
-	if string(dst) != string(want) {
-		t.Fatalf("tight: %v, want %v", dst, want)
-	}
-
-	// A sub-image of a 4-wide image: stride 16 bytes, rows of 8.
-	wide := image.NewRGBA(image.Rect(0, 0, 4, 2))
-	for i := range wide.Pix {
-		wide.Pix[i] = 0xee
-	}
-	copy(wide.Pix[0:8], tight.Pix[0:8])
-	copy(wide.Pix[16:24], tight.Pix[8:16])
-	sub := wide.SubImage(image.Rect(0, 0, 2, 2)).(*image.RGBA)
-	dst = make([]byte, 16)
-	copyBGRA(dst, sub)
-	if string(dst) != string(want) {
-		t.Fatalf("strided: %v, want %v", dst, want)
+// TestSwizzleRect: only the rectangle lands in the buffer, as B, G, R, A per pixel,
+// the memory order of the little-endian [A]RGB8888 formats.
+func TestSwizzleRect(t *testing.T) {
+	for _, size := range []image.Point{{4, 3}, {1024, 600}} {
+		img := image.NewRGBA(image.Rectangle{Max: size})
+		for i := range img.Pix {
+			img.Pix[i] = byte(i%251 + 1)
+		}
+		r := image.Rect(1, 1, size.X-1, size.Y)
+		dst := make([]byte, len(img.Pix))
+		swizzleRect(dst, img.Pix, img.Stride, r)
+		for y := range size.Y {
+			for x := range size.X {
+				i := img.PixOffset(x, y)
+				want := [4]byte{}
+				if image.Pt(x, y).In(r) {
+					want = [4]byte{img.Pix[i+2], img.Pix[i+1], img.Pix[i], img.Pix[i+3]}
+				}
+				if got := [4]byte(dst[i:]); got != want {
+					t.Fatalf("%v: pixel %d,%d is %v, want %v", size, x, y, got, want)
+				}
+			}
+		}
 	}
 }
 

@@ -5,6 +5,7 @@ package gl
 import (
 	"errors"
 	"fmt"
+	"log"
 	"runtime"
 	"strings"
 	"sync"
@@ -69,6 +70,8 @@ type wlDisplay struct {
 	// presents through wl_shm (#1265 step 4), by GOGUI_RENDERER=soft or
 	// by the probe of eglDpy. eglDpy is then zero.
 	soft bool
+	// softWhy is why.
+	softWhy gui.CPURenderer
 	// seat is the input seat, nil when the compositor offers none.
 	// seatName is its registry global name, to notice its removal.
 	seat     *wlSeat
@@ -205,11 +208,17 @@ func openWaylandDisplay() (d *wlDisplay, err error) {
 		// Named soft loads no EGL at all (softpresent_wayland_linux.go).
 		return d, d.useNamedSoft()
 	}
-	if err = wl.LoadEGL(); err != nil {
-		return d, err
+	if err = wl.LoadEGL(); err == nil {
+		err = loadEGL()
 	}
-	if err = loadEGL(); err != nil {
-		return d, err
+	if err != nil {
+		if env != rendererEnvAuto || !d.shm.Valid() {
+			return d, err
+		}
+		// X11 needs libEGL no less, and is not always there.
+		log.Printf("gl: wayland: no GPU context (%v); drawing with the CPU renderer", err)
+		d.soft, d.softWhy = true, gui.CPURenderer{Err: err}
+		return d, nil
 	}
 	var native uintptr
 	if eglGetPlatformDisplay != nil {
@@ -534,6 +543,7 @@ func newWaylandBackend(w *gui.Window) (*Backend, error) {
 		if err := b.initSoftWayland(w); err != nil {
 			return fail(err)
 		}
+		gui.SetWindowCPURenderer(w, d.softWhy)
 	} else if err := b.initGLWayland(w); err != nil {
 		return fail(err)
 	}

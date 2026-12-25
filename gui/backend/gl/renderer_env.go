@@ -4,8 +4,11 @@ package gl
 
 import (
 	"encoding/binary"
+	"image"
 	"log"
 	"os"
+	"runtime"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -73,6 +76,32 @@ func newGPUContextErrorNoSoft(op string, cause error) error {
 // unknown: no RandR, no CRTC, or a mode without timing on X11; a display
 // frequency of 0 or 1 ("hardware default") on Windows.
 const defaultFrameInterval = time.Second / 60
+
+// swizzleRect is swizzleBGRA for a part of a picture whose rows are stride bytes
+// apart in both. A large part is shared among a few threads.
+func swizzleRect(dst, src []byte, stride int, r image.Rectangle) {
+	if r.Dx()*r.Dy() >= 1<<18 {
+		swizzleWide(dst, src, stride, r, min(4, runtime.GOMAXPROCS(0)))
+		return
+	}
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		from, to := y*stride+r.Min.X*4, y*stride+r.Max.X*4
+		swizzleBGRA(dst[from:to], src[from:to])
+	}
+}
+
+func swizzleWide(dst, src []byte, stride int, r image.Rectangle, threads int) {
+	var all sync.WaitGroup
+	for part := range threads {
+		all.Go(func() {
+			from, to := r.Min.Y+r.Dy()*part/threads, r.Min.Y+r.Dy()*(part+1)/threads
+			for y := from; y < to; y++ {
+				swizzleBGRA(dst[y*stride+r.Min.X*4:y*stride+r.Max.X*4], src[y*stride+r.Min.X*4:])
+			}
+		})
+	}
+	all.Wait()
+}
 
 // swizzleBGRA converts premultiplied RGBA to the B, G, R, A byte order of a
 // little-endian 32 bpp TrueColor ZPixmap, which is also the order of a 32 bpp

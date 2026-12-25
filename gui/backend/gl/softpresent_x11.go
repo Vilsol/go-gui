@@ -12,8 +12,8 @@ package gl
 // DPI, cursors, window state — is the ordinary X11 platform code, shared
 // with GL.
 //
-// Full frame on every redraw, 1x first: step 1 measured 7–15 ms per frame at
-// 1x against llvmpipe's 2–3x CPU.
+// Only what differs from the frame before is drawn and uploaded
+// (soft/damage.go).
 
 import (
 	"fmt"
@@ -136,7 +136,7 @@ func (sp *softPresent) present(w *gui.Window, physW, physH int32) bool {
 	}
 	sp.errLogged = false
 	sp.last, sp.lastW, sp.lastH = img.Pix, img.Rect.Dx(), img.Rect.Dy()
-	sp.put()
+	sp.put(sp.r.Damage())
 	sp.pace()
 	return true
 }
@@ -146,7 +146,7 @@ func (sp *softPresent) present(w *gui.Window, physW, physH int32) bool {
 // nil before the first frame, and the first frame covers the window anyway.
 func (sp *softPresent) repaint() {
 	if sp.last != nil {
-		sp.put()
+		sp.put(image.Rect(0, 0, sp.lastW, sp.lastH))
 		// No pace after a repaint, so wait here instead: the next frame
 		// rewrites the shm segment this put is read from.
 		if sp.shm != nil {

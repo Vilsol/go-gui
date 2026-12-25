@@ -26,7 +26,10 @@ const kappa = 0.5522847498
 type buffer struct {
 	img  *image.RGBA
 	clip image.Rectangle
-	rast vector.Rasterizer
+	// limit bounds every clip rectangle: what is drawn again of a window whose
+	// last frame is still in the buffer.
+	limit image.Rectangle
+	rast  vector.Rasterizer
 
 	// dirty is the union of every pixel rectangle written since the
 	// buffer was last cleared. A layer composite walks it instead of
@@ -72,7 +75,7 @@ func (m *maskScratch) reset(region image.Rectangle) *image.Alpha {
 
 func newBuffer(w, h int) *buffer {
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	return &buffer{img: img, clip: img.Bounds()}
+	return &buffer{img: img, clip: img.Bounds(), limit: img.Bounds()}
 }
 
 // markDirty widens the written-pixels box. Callers that composite their
@@ -89,8 +92,8 @@ func (b *buffer) markDirty(r image.Rectangle) {
 	b.dirty = b.dirty.Union(r)
 }
 
-// clear paints the whole buffer with c, ignoring the clip rect. c is
-// straight (non-premultiplied) as every gui.Color is.
+// clear paints the buffer with c, within its limit and ignoring the clip rect. c
+// is straight (non-premultiplied) as every gui.Color is.
 //
 // One pixel is stored and then doubled with copy, which is a memmove. A
 // loop that stored four bytes per pixel was the largest single cost of a
@@ -98,6 +101,10 @@ func (b *buffer) markDirty(r image.Rectangle) {
 func (b *buffer) clear(c gui.Color) {
 	r, g, bl, a := premul(c)
 	b.dirty = b.img.Bounds()
+	if b.limit != b.dirty {
+		b.store(b.limit, r, g, bl, a)
+		return
+	}
 	pix := b.img.Pix
 	if len(pix) < 4 {
 		return
@@ -116,10 +123,28 @@ func (b *buffer) clear(c gui.Color) {
 // in the render stream. A degenerate rect restores the full buffer.
 func (b *buffer) setClip(x, y, w, h float32) {
 	if w <= 0 || h <= 0 {
-		b.clip = b.img.Bounds()
+		b.clip = b.limit
 		return
 	}
-	b.clip = deviceRect(x, y, w, h).Intersect(b.img.Bounds())
+	b.clip = deviceRect(x, y, w, h).Intersect(b.limit)
+}
+
+// store sets the pixels of region to a premultiplied color.
+func (b *buffer) store(region image.Rectangle, cr, cg, cb, ca uint8) {
+	region = region.Intersect(b.img.Rect)
+	if region.Empty() {
+		return
+	}
+	n := region.Dx() * 4
+	first := b.img.Pix[b.img.PixOffset(region.Min.X, region.Min.Y):][:n]
+	first[0], first[1], first[2], first[3] = cr, cg, cb, ca
+	for i := 4; i < n; {
+		i += copy(first[i:], first[:i])
+	}
+	for y := region.Min.Y + 1; y < region.Max.Y; y++ {
+		copy(b.img.Pix[b.img.PixOffset(region.Min.X, y):][:n], first)
+	}
+	b.markDirty(region)
 }
 
 // region returns the pixel rectangle a shape of the given device-space

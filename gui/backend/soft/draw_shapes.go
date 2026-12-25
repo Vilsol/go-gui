@@ -1,6 +1,7 @@
 package soft
 
 import (
+	"image"
 	"math"
 
 	"golang.org/x/image/vector"
@@ -46,10 +47,32 @@ func (r *renderer) drawRect(cmd *gui.RenderCmd) {
 	}
 	rad := cmd.Radius * s
 	region := r.buf.region(x, y, w, h)
-	r.buf.fillPath(region, r.buf.solid(cmd.Color),
-		func(z *vector.Rasterizer, ox, oy float32) {
-			pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
-		})
+	fill := func(region image.Rectangle) {
+		r.buf.fillPath(region, r.buf.solid(cmd.Color),
+			func(z *vector.Rasterizer, ox, oy float32) {
+				pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
+			})
+	}
+	if cmd.Color.A != 255 || !(rad >= 0) {
+		fill(region)
+		return
+	}
+	// The edges lie between pixels, so what is not beside a corner is covered in
+	// full. The panels of a window are most of its pixels, several times over.
+	round := int(math.Ceil(float64(min(rad, min(w, h)/2))))
+	top, middle, bottom := rows(region, int(y)+round, int(y+h)-round)
+	fill(top)
+	r.buf.store(middle, cmd.Color.R, cmd.Color.G, cmd.Color.B, 255)
+	fill(bottom)
+}
+
+// rows splits r into what is above y0, between and from y1 on.
+func rows(r image.Rectangle, y0, y1 int) (above, between, below image.Rectangle) {
+	y0 = min(max(y0, r.Min.Y), r.Max.Y)
+	y1 = min(max(y1, y0), r.Max.Y)
+	above, between, below = r, r, r
+	above.Max.Y, between.Min.Y, between.Max.Y, below.Min.Y = y0, y0, y1, y1
+	return above, between, below
 }
 
 // drawStrokeRect paints a rectangular ring: the outer rounded rect with
@@ -78,13 +101,20 @@ func (r *renderer) drawStrokeRect(cmd *gui.RenderCmd) {
 		return
 	}
 	th = min(th, min(w, h)/2)
-	region := r.buf.region(x, y, w, h)
-	r.buf.fillPath(region, r.buf.solid(cmd.Color),
-		func(z *vector.Rasterizer, ox, oy float32) {
-			pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
-			pathRoundRect(z, ox, oy, x+th, y+th,
-				w-2*th, h-2*th, rad-th, true)
-		})
+	// Between the corners only the sides are painted, and not what they enclose.
+	round := int(math.Ceil(float64(max(th, min(rad, min(w, h)/2)))))
+	top, middle, bottom := rows(r.buf.region(x, y, w, h), int(y)+round, int(y+h)-round)
+	left, right := middle, middle
+	left.Max.X = min(left.Max.X, int(math.Ceil(float64(x+th))))
+	right.Min.X = max(right.Min.X, left.Max.X, int(math.Floor(float64(x+w-th))))
+	for _, region := range [...]image.Rectangle{top, left, right, bottom} {
+		r.buf.fillPath(region, r.buf.solid(cmd.Color),
+			func(z *vector.Rasterizer, ox, oy float32) {
+				pathRoundRect(z, ox, oy, x, y, w, h, rad, false)
+				pathRoundRect(z, ox, oy, x+th, y+th,
+					w-2*th, h-2*th, rad-th, true)
+			})
+	}
 }
 
 // drawCircle fills a circle centred on (X, Y), as the GL backend does.

@@ -12,6 +12,8 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+
+	"github.com/go-gui-org/go-gui/gui"
 )
 
 // This file is step 3 of #1265: with GOGUI_RENDERER unset, the X11 backend
@@ -48,6 +50,13 @@ type rendererChoice struct {
 	// keeps it so that a soft path that also fails reports the GPU cause,
 	// which still matches ErrNoGPUContext.
 	eglErr error
+	// driver is the software rasterizer that made auto-pick choose soft.
+	driver string
+}
+
+// why is c for the application.
+func (c rendererChoice) why() gui.CPURenderer {
+	return gui.CPURenderer{Asked: c.soft && !c.auto, Driver: c.driver, Err: c.eglErr}
 }
 
 // pickRenderer decides how the next X11 window draws. GOGUI_RENDERER is read
@@ -126,7 +135,7 @@ func autoPick(res probeResult) (rendererChoice, string) {
 		return rendererChoice{auto: true},
 			fmt.Sprintf("gl: could not read GL_RENDERER (%v); using GL", res.probeErr)
 	case isSoftwareRasterizer(res.renderer):
-		return rendererChoice{soft: true, auto: true},
+		return rendererChoice{soft: true, auto: true, driver: res.renderer},
 			fmt.Sprintf("gl: GL_RENDERER %q is a software rasterizer; drawing with "+
 				"the CPU renderer (GOGUI_RENDERER=gl keeps GL; custom shaders are "+
 				"not drawn)", res.renderer)

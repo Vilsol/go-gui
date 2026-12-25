@@ -362,6 +362,7 @@ func newX11Pick(w *gui.Window, forced *rendererChoice) (*Backend, rendererChoice
 			b.Destroy()
 			return nil, pick, &softInitError{err: serr}
 		}
+		gui.SetWindowCPURenderer(w, pick.why())
 	} else if gerr := b.initGLResources(w); gerr != nil {
 		b.Destroy()
 		return nil, pick, fmt.Errorf("gl: initGLResources: %w", gerr)

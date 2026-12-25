@@ -255,19 +255,66 @@ func (r *renderer) svgVertices(cmd *gui.RenderCmd, numVerts int) []float32 {
 	return verts
 }
 
-// fillTriangleRun fills every triangle as one path in color c.
+// fillTriangleRun fills every triangle as one path in color c: or as several, of
+// shapes that lie apart. The marks of a canvas are one run, and a path costs as
+// much as the box around it, which for the lines of a table is all of the table.
 func (r *renderer) fillTriangleRun(verts []float32, c gui.Color) {
 	if len(verts) == 0 || c.A == 0 {
 		return
 	}
-	minX, minY, maxX, maxY := vertsBounds(verts)
-	region := r.buf.region(minX, minY, maxX-minX, maxY-minY)
-	r.buf.fillPath(region, r.buf.solid(c),
-		func(z *vector.Rasterizer, ox, oy float32) {
-			for i := 0; i < len(verts); i += 6 {
-				emitTriangle(z, ox, oy, verts[i:i+6])
+	for _, shape := range r.shapesApart(verts) {
+		r.buf.fillPath(shape.box.Intersect(r.buf.clip), r.buf.solid(c),
+			func(z *vector.Rasterizer, ox, oy float32) {
+				for part := shape.first; part >= 0; part = r.parts[part].next {
+					for i := r.parts[part].from; i < r.parts[part].to; i += 6 {
+						emitTriangle(z, ox, oy, verts[i:i+6])
+					}
+				}
+			})
+	}
+}
+
+// triPart is verts[from:to], and what comes after it of the same shape, or -1.
+type triPart struct{ from, to, next int }
+
+// triShape is some of the parts, none of whose pixels are in another shape's box.
+type triShape struct {
+	box         image.Rectangle
+	first, last int
+}
+
+// maxShapes bounds how many shapes are compared with one another.
+const maxShapes = 1024
+
+func (r *renderer) shapesApart(verts []float32) []triShape {
+	parts, shapes := r.parts[:0], r.shapes[:0]
+	for i := 0; i < len(verts); i += 6 {
+		x0, y0, x1, y1 := vertsBounds(verts[i : i+6])
+		box := deviceRect(x0, y0, x1-x0, y1-y0)
+		if n := len(shapes) - 1; n >= 0 && (box.Overlaps(shapes[n].box) || box.Empty() || n >= maxShapes) {
+			shapes[n].box, parts[n].to = shapes[n].box.Union(box), i+6
+			continue
+		}
+		parts = append(parts, triPart{i, i + 6, -1})
+		shapes = append(shapes, triShape{box, len(parts) - 1, len(parts) - 1})
+	}
+	for joined := true; joined; {
+		joined = false
+		for i := 0; i < len(shapes); i++ {
+			for j := i + 1; j < len(shapes); j++ {
+				if a, b := &shapes[i], shapes[j]; a.box.Overlaps(b.box) {
+					parts[a.last].next = b.first
+					a.box, a.last = a.box.Union(b.box), b.last
+					shapes[j] = shapes[len(shapes)-1]
+					shapes = shapes[:len(shapes)-1]
+					j--
+					joined = true
+				}
 			}
-		})
+		}
+	}
+	r.parts, r.shapes = parts, shapes
+	return shapes
 }
 
 // vertsBounds is the bounding box of an interleaved x/y vertex slice.

@@ -139,6 +139,8 @@ func (r *renderer) bind(root *buffer) {
 	r.brackets = r.brackets[:0]
 	r.winClipSet = false
 	root.clip = root.img.Bounds()
+	root.limit = root.clip
+	r.log, r.covered = nil, false
 }
 
 // drawPass clears the bound root to bg and replays cmds once, for real:
@@ -147,7 +149,9 @@ func (r *renderer) bind(root *buffer) {
 func (r *renderer) drawPass(cmds []gui.RenderCmd, bg gui.Color) {
 	r.warm = false
 	r.setTarget(r.rootBuf)
-	r.rootBuf.clear(bg)
+	if !r.covered {
+		r.rootBuf.clear(bg)
+	}
 	r.drawAll(cmds)
 	r.textSys.Commit()
 	// A stream that ended inside a begin/end bracket still has its

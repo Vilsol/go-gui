@@ -19,6 +19,8 @@ type textMeasurer struct {
 	textSys *glyph.TextSystem
 	back    *glyphBackend
 	scale   float32
+	// changes counts what has the same commands draw other glyphs.
+	changes int
 }
 
 // setScale moves the text system to a new device scale in place, as the GL
@@ -127,6 +129,7 @@ func (tm *textMeasurer) ListFontFamilies() []string {
 // (gui.Window.SetTextHinting, #1334).
 func (tm *textMeasurer) SetHinting(on bool) {
 	tm.textSys.SetHinting(on)
+	tm.changes++
 }
 
 func guiStyleToGlyphConfig(s gui.TextStyle) glyph.TextConfig {

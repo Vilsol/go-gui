@@ -121,6 +121,7 @@ type windowBackend struct {
 	// rendersShaders is set by a backend that runs custom shaders;
 	// see RendersShaders.
 	rendersShaders atomic.Bool
+	cpuRenderer    atomic.Pointer[CPURenderer]
 	// importsDMABuf is set by a backend that draws frames lent by
 	// PixelSurface.UpdateDMABuf; see ImportsDMABuf.
 	importsDMABuf atomic.Bool

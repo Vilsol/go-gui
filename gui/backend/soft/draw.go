@@ -51,6 +51,12 @@ type renderer struct {
 	maxImageBytes     int64
 	maxImagePixels    int64
 
+	// log, if not nil, has the box of each command, of which only those that
+	// reach into rootBuf.limit are drawn.
+	log *frameLog
+	// covered: a panel hides what is behind the first command that is drawn.
+	covered bool
+
 	// warm marks the atlas-warming pass: only the text kinds run, so
 	// shapes, gradients and images rasterize exactly once.
 	warm bool
@@ -81,6 +87,8 @@ type renderer struct {
 	imgSrc   imageSrc
 	blurTmp  []uint8
 	svgBatch []float32
+	parts    []triPart
+	shapes   []triShape
 }
 
 // drawAll replays every command in cmds. With warm set it draws only the
@@ -98,6 +106,9 @@ func (r *renderer) drawAll(cmds []gui.RenderCmd) {
 	}
 	for i := range cmds {
 		cmd := &cmds[i]
+		if r.log != nil && cmd.Kind != gui.RenderClip && (i < r.log.from || !r.log.cmds[i].box.Overlaps(r.rootBuf.limit)) {
+			continue
+		}
 		if r.warm {
 			switch cmd.Kind {
 			case gui.RenderText, gui.RenderLayout, gui.RenderRTF,
